@@ -36,11 +36,24 @@ function keeperAct(info) {
 async function playDrill(p, opts) {
   const { press, until, maxMs = 240000, log = () => {}, onStep } = opts;
   const t0 = Date.now(); let lastKey = null; const seen = {}; let lastLi = -1;
-  const MAP = { receive: 'juggle', juggle: 'juggle', pass: 'pass', shoot: 'schot', kop: 'kop', hak: 'hak', omhaal: 'omhaal' };
+  const MAP = { receive: 'juggle', juggle: 'juggle', pass: 'pass', shoot: 'schot', kop: 'kop', hak: 'hak', omhaal: 'omhaal', special: 'special', keeper: 'catch', duel: 'duel' };
   while (Date.now() - t0 < maxMs) {
     const info = await p.evaluate(() => __tienen.info());
     if (until(info)) return { ok: true, info, seen, ms: Date.now() - t0 };
     if (info.drill && info.drill.li !== lastLi) { lastLi = info.drill.li; if (onStep) await onStep(info); }
+    const d = info.duel;
+    if (d && d.phase && d.phase !== 'done' && d.phase !== 'zoom') {
+      const key = 'duel:' + d.phase + ':' + d.si + ':' + (d.need || '');
+      if (lastKey !== key) {
+        lastKey = key;
+        let act = null;
+        if (d.phase === 'seq' && d.need) act = d.need;
+        else if (d.phase === 'feint') act = d.role === 'atk' ? (d.foeFeint === 'L' ? 'R' : 'L') : d.foeFeint;
+        if (act) { seen[act] = (seen[act] || 0) + 1; await press(act, null, info); log('duel:' + act); }
+      }
+      await p.waitForTimeout(40);
+      continue;
+    }
     const pd = info.pending;
     if (pd && pd.human && !pd.resolved) {
       const key = pd.kind + ':' + Math.round((pd.inGame + Date.now() / 1000) * 10);
@@ -50,6 +63,8 @@ async function playDrill(p, opts) {
         if (act === 'schot' && !info.scoreklaar && !pd.pass) act = 'pass';
         seen[act] = (seen[act] || 0) + 1;
         await press(act, pd, info);
+        // hooghouden / aannemen: UP buffer + bevestiging
+        if (act === 'juggle') { await p.waitForTimeout(50); await press('juggle', pd, info); }
         log(act);
       }
     }

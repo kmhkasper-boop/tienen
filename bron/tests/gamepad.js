@@ -19,12 +19,17 @@ const URL = process.env.URL || 'http://localhost:8931/';
   // eerste keer: 'Leer het me' met A, hele les met controller
   console.log('firstrun', await p.evaluate(() => __tienen.G.screen));
   await btn(0, 1); await p.waitForTimeout(900);
-  const MAPD = { pass: [4], juggle: [0], schot: [1], kop: [3], hak: [2], omhaal: [0, 2], catch: [1], up: [0] };
+  const MAPD = { pass: [4], juggle: [0], schot: [1], kop: [3], hak: [2], omhaal: [0, 2], catch: [1], up: [0], TAP: [1], special: [10], SPEC: [10], UP: [12], DOWN: [13] };
   let gsnap = 0;
   const pressD = async (act) => {
-    if (act === 'left' || act === 'right') await ax(0, 0, act === 'left' ? -1 : 1);
-    else for (const [k, b] of MAPD[act].entries()) { if (k) await p.waitForTimeout(70); await btn(0, b); }
-    if (!gsnap && act === 'pass') { gsnap = 1; await p.screenshot({ path: 'shots/g_tutorial_pass.png' }); }
+    const A = String(act || '');
+    if (A === 'left' || A === 'LEFT' || A === 'L' || A === 'feintL') await ax(0, 0, -1);
+    else if (A === 'right' || A === 'RIGHT' || A === 'R' || A === 'feintR') await ax(0, 0, 1);
+    else if (A === 'UP' || A === 'STICKUP') { await btn(0, 12); await ax(0, 1, -1); }
+    else if (A === 'DOWN') { await btn(0, 13); await ax(0, 1, 1); }
+    else if (MAPD[A]) { for (const [k, b] of MAPD[A].entries()) { if (k) await p.waitForTimeout(70); await btn(0, b); } }
+    else if (A === 'shoot') await btn(0, 1);
+    if (!gsnap && A === 'pass') { gsnap = 1; await p.screenshot({ path: 'shots/g_tutorial_pass.png' }); }
   };
   const tut = await playDrill(p, { press: pressD, until: i => i.screen === 'done', maxMs: 300000 });
   console.log('PAD TUTORIAL', JSON.stringify({ ok: tut.ok, ms: tut.ms, seen: tut.seen }));

@@ -4,7 +4,7 @@ import * as SND from './audio.js';
 import { onInput, aim, pollKeyboardAim, pollKeyboardMove, pollPads, padInfo, setTouchTarget, setTouchEnabled } from './input.js';
 import { KIDS, ADULTS, SPECIALS, selectedKid, cfgFromKid, cfgFromAdult, tricksFor, addXp, recordMatch, partijUnlocked, unlockAll, PROG, specialOf, selectKid, isUnlocked, xpInto, levelOf, kidById, TRICK_ORDER } from './roster.js';
 
-const VERSION = '20261202-212157';
+const VERSION = '20261202-213539';
 const Q = new URLSearchParams(location.search);
 const SPEED = +(Q.get('speed') || 1);
 const startPts = () => +(Q.get('pts') || G.settings.pts || 10);
@@ -392,9 +392,11 @@ const QCOL = { perfect: '#ffd23f', goed: '#7CFC8A', matig: '#ffa94d', vroeg: '#f
 const QTXT = { perfect: 'PERFECT!', goed: 'GOED', matig: 'MATIG', vroeg: 'TE VROEG', laat: 'TE LAAT' };
 function feedback(q, why) {
   const fail = q === 'vroeg' || q === 'laat';
-  popup(QTXT[q], ball.pos.clone().add(new THREE.Vector3(0, 0.55, 0)), QCOL[q], fail ? 56 : (q === 'perfect' ? 42 : 32), fail ? 1.6 : 1.15);
-  if (fail) banner(QTXT[q], why || '', '#ff6b5b', 1.15);
-  else if (why && helpMode()) popup(why, ball.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), '#FFF1D6', 18, 1.8);
+  if (fail) banner(QTXT[q], why || '', '#ff6b5b', 1.25);
+  else {
+    popup(QTXT[q], ball.pos.clone().add(new THREE.Vector3(0, 0.55, 0)), QCOL[q], q === 'perfect' ? 42 : 32, 1.15);
+    if (why && helpMode()) popup(why, ball.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), '#FFF1D6', 18, 1.8);
+  }
   SND.play(q === 'perfect' ? 'perfect' : q === 'goed' ? 'good' : q === 'matig' ? 'meh' : 'miss', 0.8);
 }
 
@@ -411,8 +413,7 @@ function humanPrimitive(e) {
   // te vroeg: (behalve op moeilijk) niet meetellen, even wachten en opnieuw
   if (!pd.buf && D().early && tg < pd.tPerfect - winFor(pd, { type: 'juggle' })[2]) {
     pd.lockUntil = realNow() + 0.22; G.earlyCount = (G.earlyCount || 0) + 1;
-    popup('TE VROEG', ball.pos.clone().add(new THREE.Vector3(0, 0.55, 0)), '#ff6b5b', 52, 1.3);
-    banner('TE VROEG', 'wacht tot de ring de cirkel raakt', '#ff6b5b', 0.9);
+    banner('TE VROEG', 'wacht tot de ring de cirkel raakt', '#ff6b5b', 1.0);
     SND.play('click'); return;
   }
   if (pd.kind === 'keeper') {
@@ -525,6 +526,7 @@ function execute(pd) {
     to.x += gauss() * err; to.z += gauss() * err; to.y = CONTACT_Y;
     to.x = clamp(to.x, FIELD.xMin + 0.4, FIELD.xMax - 0.4); to.z = clamp(to.z, FIELD.boxDepth + 0.8, FIELD.zMax - 0.5);
     kickBall(p, to, 0.85); setPending(p, 'receive', 0.85, to);
+    if (G.mode === 'partij') setCarrier(p);
     if (G.juggles >= 2) popup(G.juggles + 'x hoog!', p.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#fff', 22);
     return;
   }
@@ -578,7 +580,7 @@ function onGround(byLine = false) {
   if (pdg && !pdg.resolved && pdg.who.isHuman && pdg.kind === 'receive' && !AUTO) feedback('laat', 'druk als de ring de cirkel raakt');
   if (pdg && !pdg.who.isHuman && pdg.aiMistake) bubble(pdg.who, pick(['Oeps!', 'Mis!', 'Ai!']));
   G.pending = null; G.phase = 'dead';
-  if (G.drill) { banner('BAL OP DE GROND', '', '#ff6b5b', 1.0); popup('BAL OP DE GROND', null, '#ff6b5b', 48, 1.3, [W / 2, H * 0.32]); drillEvent({ kind: 'ground' }); scheduleFeed(1.0); return; }
+  if (G.drill) { banner('BAL OP DE GROND', '', '#ff6b5b', 1.0); drillEvent({ kind: 'ground' }); scheduleFeed(1.0); return; }
   const lt = G.players[ball.lastToucher];
   const isField = lt && lt.i !== G.keeper;
   if (outOfField(ball.pos, byLine ? 0.4 : 0.05)) {
@@ -593,7 +595,6 @@ function onGround(byLine = false) {
     if (isField) later(pace(1.7), () => switchKeeper(lt)); else later(pace(1.6), newAttack);
   } else {
     banner('BAL OP DE GROND', 'De keeper krijgt de bal', '#ff6b5b', 1.2); SND.play('oeh', 0.5);
-    popup('BAL OP DE GROND', null, '#ff6b5b', 52, 1.4, [W / 2, H * 0.32]);
     later(pace(1.5), newAttack);
   }
 }
@@ -1005,7 +1006,7 @@ function cueShort(a) { const c = CUES[a] || CUES.receive; return (c[cueType()] |
 
 const LESSONS = [
   { t: 'Aannemen', txt: 'De bal komt naar je toe. Druk als de <b>ring de cirkel raakt</b>.', cue: 'receive', feed: 'receive', need: 2, done: 'Netjes!', count: ev => ev.kind === 'action' ? 1 : 0 },
-  { t: 'Hooghouden', txt: 'Hou de bal hoog: <b>3 keer</b> achter elkaar.', cue: 'juggle', feed: 'receive', need: 3, done: 'Wat een balgevoel!', count: ev => ev.kind === 'action' ? (ev.type === 'juggle' ? 1 : 'reset') : ev.kind === 'ground' ? 'reset' : 0 },
+  { t: 'Hooghouden', txt: 'Hou de bal hoog: <b>3 keer</b> achter elkaar.', cue: 'juggle', feed: 'receive', need: 3, done: 'Wat een balgevoel!', count: ev => ev.kind === 'action' && ev.type === 'juggle' ? 1 : ev.kind === 'ground' ? 'reset' : 0 },
   { t: 'Overspelen', txt: 'Speel <b>door de lucht</b> over naar Fatima. Pas daarna telt een goal.', cue: 'pass', feed: 'receive', need: 2, done: 'Zo gaat de bal gloeien!', count: ev => ev.kind === 'action' && ev.type === 'pass' ? 1 : 0 },
   { t: 'Schieten', txt: 'Gloeit de bal? <b>Schiet</b> hem in de garage!', cue: 'shoot', feed: 'shot', need: 2, done: 'GOAL! Dat is −1 voor de keeper.', count: ev => ev.kind === 'goal' ? 1 : 0 },
   { t: 'Kopbal', txt: 'Kop hem erin. Een kopbal is <b>−2</b> punten.', cue: 'kop', feed: 'shot', need: 1, done: 'Kopbal!', count: ev => ev.kind === 'action' && ev.shot === 'kop' ? 1 : 0 },
@@ -1339,6 +1340,7 @@ function drawFX(rdt) {
     fxc.fillRect(0, 0, W, H);
     G.flash = Math.max(0, G.flash - rdt);
   }
+  if (G.duel) { drawDuelFX(); return; }
   if (G.screen === 'play' || G.screen === 'result') {
     for (const p of G.players) {
       if (p.isHuman && G.screen === 'play' && !keeperView()) {
@@ -1690,6 +1692,7 @@ function startDuel(me, foe, role) {
   G.pausedDuel = true; // game time almost frozen via step skip
   ball.vel.multiplyScalar(0.15);
   $('duelui').classList.remove('hidden');
+  $('hud').classList.add('duel');
   $('duelRole').textContent = role === 'def' ? 'Afpakken!' : 'Behouden!';
   $('duelPrompt').textContent = '';
   $('duelHint').textContent = 'Volg de tekens';
@@ -1703,14 +1706,18 @@ function duelSteps() {
   for (let i = 0; i < n; i++) a.push(pool[(Math.random() * pool.length) | 0]);
   return a;
 }
-function duelWindow() { return (0.85 + (G.confidence || 0) / 200) * (G.mode === 'tutorial' || (G.drill && G.drill.mode === 'training') ? 1.25 : 1); }
+function duelWindow() { return (0.95 + (G.confidence || 0) / 180) * (G.mode === 'tutorial' || (G.drill && G.drill.mode === 'training') ? 1.35 : 1); }
 
 function duelPromptHTML(step) {
   const typ = G.lastSrcType || 'kb';
+  const arrow = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓' }[step];
+  if (arrow) return `<span class="key">${arrow}</span>`;
+  if (step === 'TAP') {
+    const lab = typ === 'touch' ? 'tik' : typ === 'pad' ? 'A' : 'spatie';
+    return `<span class="key">${lab}</span>`;
+  }
   const [lab] = comboLabel([step], typ);
-  const arrow = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', TAP: typ === 'touch' ? '👆' : '⬤' }[step] || lab;
-  if (typ === 'kb' && step !== 'TAP') return `<span class="key">${arrow}</span>`;
-  return arrow;
+  return `<span class="key">${lab}</span>`;
 }
 
 function duelTick() {
@@ -1787,7 +1794,7 @@ function endDuel(win, msg) {
   popup(msg, d.me.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), win ? '#7CFC8A' : '#ff6b5b', 28, 1.2);
   const me = d.me, foe = d.foe, role = d.role, won = win;
   setTimeout(() => {
-    $('duelui').classList.add('hidden');
+    $('duelui').classList.add('hidden'); $('hud').classList.remove('duel');
     G.duel = null; G.pausedDuel = false;
     if (G.drill) { drillEvent({ kind: won ? 'duelwin' : 'duellose' }); if (G.drill.mode !== 'tutorial' || !G.drill.hold) scheduleFeed(1.0); return; }
     if (G.mode === 'partij') partijAfterDuel(me, foe, role, won);
@@ -1802,8 +1809,8 @@ function updateDuelCamera(dt) {
   if (dir.lengthSq() < 0.01) dir.set(0, 0, 1); dir.normalize();
   const side = new THREE.Vector3(-dir.z, 0, dir.x);
   // camera laag bij de voeten, iets opzij — leesbaar in portrait
-  const back = portrait() ? 2.15 : 2.6;
-  const height = portrait() ? 0.7 : 0.85;
+  const back = portrait() ? 2.55 : 2.8;
+  const height = portrait() ? 0.95 : 1.05;
   const want = mid.clone().addScaledVector(side, back * 0.15).add(new THREE.Vector3(-dir.x * 0.2, height, -dir.z * 0.2));
   // sta iets naast het tweetal, kijk naar de voeten/bal
   const look = mid.clone(); look.y = 0.15; look.addScaledVector(dir, 0.2);
@@ -1814,12 +1821,10 @@ function updateDuelCamera(dt) {
 }
 
 function drawDuelFX() {
-  const d = G.duel; if (!d || d.phase !== 'seq' && d.phase !== 'feint') return;
-  // tijd-balk onderin
+  const d = G.duel; if (!d || (d.phase !== 'seq' && d.phase !== 'feint')) return;
   const t = 1 - clamp((realNow() - d.stepT) / Math.max(0.05, d.window), 0, 1);
-  const w = W * 0.5, x = (W - w) / 2, y = H - (portrait() ? 56 : 48);
-  fxc.fillStyle = 'rgba(15,25,40,.65)'; roundRect(x, y, w, 8, 4); fxc.fill();
-  fxc.fillStyle = t > 0.35 ? '#7CFC8A' : '#ff6b5b'; roundRect(x, y, w * t, 8, 4); fxc.fill();
+  const el = $('duelBarFill');
+  if (el) { el.style.width = (t * 100) + '%'; el.style.background = t > 0.35 ? '#7CFC8A' : '#ff6b5b'; }
 }
 
 
@@ -1940,73 +1945,119 @@ function partijAfterDuel(me, foe, role, won) {
   G.phase = 'live';
 }
 
+function partijBounds() {
+  const P = G.partij; if (!P || G.phase === 'dead' || G.phase === 'done') return true;
+  if (ball.pos.x < FIELD.xMin - 0.6 || ball.pos.x > FIELD.xMax + 0.6) { partijOut(); return true; }
+  if (ball.pos.z > FIELD.zMax && Math.abs(ball.pos.x) < FIELD.goalHalfW && ball.pos.y < FIELD.goalH) { partijGoal(0); return true; }
+  if (ball.pos.z > FIELD.zMax + 0.4) { partijOut(); return true; }
+  if (ball.pos.z < BALL_R && Math.abs(ball.pos.x) < FIELD.goalHalfW && ball.pos.y < FIELD.goalH) { partijGoal(1); return true; }
+  if (ball.pos.z < -0.45) { partijOut(); return true; }
+  return false;
+}
 function partijThink(dt) {
-  const P = G.partij; if (!P || G.phase !== 'live' || G.duel) return;
-  // in/uit
-  if (ball.pos.x < FIELD.xMin - 0.6 || ball.pos.x > FIELD.xMax + 0.6) { partijOut(); return; }
-  // doel team 0 (pionnen, z >= zMax)
-  if (ball.pos.z > FIELD.zMax && Math.abs(ball.pos.x) < FIELD.goalHalfW && ball.pos.y < FIELD.goalH) { partijGoal(0); return; }
-  if (ball.pos.z > FIELD.zMax + 0.4) { partijOut(); return; }
-  // doel team 1 (garage, z <= 0) — reuse crossLine-like
-  if (ball.pos.z < BALL_R && Math.abs(ball.pos.x) < FIELD.goalHalfW && ball.pos.y < FIELD.goalH) { partijGoal(1); return; }
+  const P = G.partij; if (!P) return;
+  if (partijBounds()) return;
+  if (G.duel || G.phase !== 'live') return;
 
-  // wie is het dichtst bij de bal
   let closest = G.players[0], best = 99;
   for (const p of G.players) {
     const d = p.pos.distanceTo(ball.pos);
     if (d < best) { best = d; closest = p; }
   }
   const car = partijCarrier();
-  // oppakken / onder controle als dichtbij en laag
-  if (!car && best < 1.05 && ball.pos.y < 0.85) {
+  // losse bal: wie erbij is pakt 'm
+  if (!car && best < 1.35 && ball.pos.y < 0.95) {
     setCarrier(closest);
     ball.lastToucher = closest.i;
     if (closest.isHuman && !G.pending) setPending(closest, 'receive', 0.4, contactPoint(closest, 0), { pass: true });
   }
-  if (car && car.pos.distanceTo(ball.pos) > 2.2 && ball.pos.y < 0.6) setCarrier(null);
+  if (car && car.pos.distanceTo(ball.pos) > 2.0 && ball.pos.y < 0.7) setCarrier(null);
 
-  // duel? mens nabij tegenstander-drager
-  if (G.gt - (P.lastDuel || 0) > 2.4) {
-    const hum = G.players.find(p => p.isHuman);
-    if (hum && car && car.team !== hum.team && hum.pos.distanceTo(car.pos) < 1.4) {
-      P.lastDuel = G.gt; startDuel(hum, car, 'def'); return;
-    }
-    if (hum && car && car.i === hum.i) {
-      const foe = G.players.filter(p => p.team !== hum.team).sort((a, b) => a.pos.distanceTo(hum.pos) - b.pos.distanceTo(hum.pos))[0];
-      if (foe && foe.pos.distanceTo(hum.pos) < 1.4) { P.lastDuel = G.gt; startDuel(hum, foe, 'atk'); return; }
+  // afpakken: tegenspeler dicht op de drager
+  const nowCar = partijCarrier();
+  if (nowCar && ball.pos.y < 0.75 && G.gt - (P.kickoffT || 0) > 0.85 && G.gt > (P.nextTackle || 0)) {
+    const foes = G.players.filter(p => p.team !== nowCar.team).sort((a, b) => a.pos.distanceTo(nowCar.pos) - b.pos.distanceTo(nowCar.pos));
+    const t = foes[0];
+    if (t && t.pos.distanceTo(nowCar.pos) < 0.95) {
+      P.nextTackle = G.gt + 0.7;
+      const chance = t.isHuman ? 0.45 : (nowCar.isHuman ? 0.7 : 0.55);
+      if (Math.random() < chance) {
+        const back = new THREE.Vector3().subVectors(nowCar.pos, t.pos); back.y = 0;
+        if (back.lengthSq() < 0.01) back.set(0, 0, nowCar.team === 0 ? -1 : 1);
+        back.normalize();
+        nowCar.pos.addScaledVector(back, 0.7); nowCar.goal.copy(nowCar.pos);
+        setCarrier(t);
+        P.lastDuel = G.gt; // niet meteen een duel na de tackle
+        ball.lastToucher = t.i;
+        ball.pos.set(t.pos.x, BALL_R, t.pos.z + (t.team === 0 ? 0.3 : -0.3));
+        ball.vel.set(0, 0, 0);
+        if (t.isHuman && !G.pending) setPending(t, 'receive', 0.45, ball.pos.clone(), { pass: true });
+      }
     }
   }
 
-  // AI beweging + actie
+  if (G.gt - (P.lastDuel || 0) > 2.4) {
+    const hum = G.players.find(p => p.isHuman);
+    const car2 = partijCarrier();
+    if (hum && car2 && car2.team !== hum.team && hum.pos.distanceTo(car2.pos) < 1.25) {
+      P.lastDuel = G.gt; startDuel(hum, car2, 'def'); return;
+    }
+    if (hum && car2 && car2.i === hum.i) {
+      const foe = G.players.filter(p => p.team !== hum.team).sort((a, b) => a.pos.distanceTo(hum.pos) - b.pos.distanceTo(hum.pos))[0];
+      if (foe && foe.pos.distanceTo(hum.pos) < 1.25) { P.lastDuel = G.gt; startDuel(hum, foe, 'atk'); return; }
+    }
+  }
+
+  const car3 = partijCarrier();
   for (const p of G.players) {
     if (p.isHuman) continue;
-    const has = car && car.i === p.i;
-    const teamHas = car && car.team === p.team;
-    const goalZ = p.team === 0 ? FIELD.zMax : 0.2;
+    const has = car3 && car3.i === p.i;
+    const teamHas = car3 && car3.team === p.team;
+    const atk = p.team === 0 ? 1 : -1;
+    const goalZ = p.team === 0 ? FIELD.zMax : 0.15;
     if (has) {
-      // loop richting doel, schiet als dichtbij, anders pass naar maat
-      p.goal.set(clamp(p.pos.x + gauss() * 0.2, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, p.pos.z + (p.team === 0 ? 1.6 : -1.6));
+      // met de bal: richting doel, eventueel iets opzij om een tegenstander te ontwijken
+      const blocker = G.players.filter(m => m.team !== p.team).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+      let x = p.pos.x;
+      if (blocker && blocker.pos.distanceTo(p.pos) < 2.2) x += Math.sign(p.pos.x - blocker.pos.x || 1) * 0.9;
+      p.goal.set(clamp(x, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, p.pos.z + atk * 2.2);
       if (!G.pending && G.gt > (p._aiAt || 0)) {
-        p._aiAt = G.gt + rand(0.5, 0.9);
-        const distG = Math.abs((p.team === 0 ? FIELD.zMax : 0) - p.pos.z);
-        if (distG < 5 && Math.random() < 0.6) {
-          G.aim.x = rand(-1.1, 1.1); G.aim.y = rand(0.4, 1.4);
-          // schiet naar het juiste doel: aim.x is garage-x; voor away goal we gebruiken shoot but need flipped target — handled in partijShoot
+        p._aiAt = G.gt + rand(0.22, 0.45);
+        const distG = Math.abs(goalZ - p.pos.z);
+        const marked = blocker && blocker.pos.distanceTo(p.pos) < 1.3;
+        if (distG < 7.5 && (!marked || distG < 4.5) && Math.random() < 0.88) {
+          G.aim.x = rand(-0.85, 0.85); G.aim.y = rand(0.55, 1.45);
+          G.aim.touchSet = false;
           partijTryShot(p, 'schot');
         } else {
-          const mate = G.players.find(m => m.team === p.team && m !== p);
-          if (mate) { const c = contactPoint(mate, 0.4); kickBall(p, c, 1.0); setCarrier(null); setPending(mate, 'receive', 1.0, c, { pass: true }); ball.scoreklaar = true; }
+          const mates = G.players.filter(m => m.team === p.team && m !== p);
+          mates.sort((a, b) => (p.team === 0 ? b.pos.z - a.pos.z : a.pos.z - b.pos.z));
+          const mate = mates[0] || null;
+          if (mate) {
+            const c = contactPoint(mate, 0.15);
+            c.z = clamp(c.z + atk * 0.4, 1.2, FIELD.zMax - 1.2);
+            kickBall(p, c, 0.85); setCarrier(null); setPending(mate, 'receive', 0.85, c, { pass: true }); ball.scoreklaar = true;
+          }
         }
       }
+    } else if (!car3) {
+      // losse bal: de dichtstbijzijnde sprint, anderen dekken
+      if (p === closest || p.pos.distanceTo(ball.pos) < 3.5) p.goal.set(ball.pos.x, 0, ball.pos.z);
+      else p.goal.set(clamp(p.home.x * 0.5 + ball.pos.x * 0.5, FIELD.xMin + 0.4, FIELD.xMax - 0.4), 0, clamp(ball.pos.z + atk * -1.2, 1.2, FIELD.zMax - 1.2));
     } else if (teamHas) {
-      // aanbieden
-      const off = p.team === 0 ? 2.2 : -2.2;
-      p.goal.set(clamp(p.home.x + Math.sin(G.gt + p.i) * 0.8, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp((car.pos.z + off), 1.5, FIELD.zMax - 1.5));
+      // vooruit aanbieden, op hoogte van de aanval
+      const off = atk * (2.0 + (p.i % 3) * 0.6);
+      const side = (p.i % 2 ? 1 : -1) * 2.0;
+      p.goal.set(clamp(car3.pos.x + side + Math.sin(G.gt * 0.9 + p.i) * 0.4, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp(car3.pos.z + off, 1.4, FIELD.zMax - 1.4));
     } else {
-      // pressen: op de drager of op de losse bal
-      const tgt = car ? car.pos : ball.pos;
-      const behind = car ? (p.team === 0 ? -0.35 : 0.35) : 0;
-      p.goal.set(tgt.x + Math.sin(G.gt * 0.7 + p.i) * 0.25, 0, tgt.z + behind);
+      // pressen: de twee dichtstbijzijnde op de drager, rest dekt het doel
+      const foes = G.players.filter(m => m.team === p.team).sort((a, b) => a.pos.distanceTo(car3.pos) - b.pos.distanceTo(car3.pos));
+      const rank = foes.indexOf(p);
+      if (rank <= 1) {
+        p.goal.set(car3.pos.x + Math.sin(G.gt * 1.1 + p.i) * 0.2, 0, car3.pos.z + (p.team === 0 ? -0.25 : 0.25));
+      } else {
+        p.goal.set(clamp(car3.pos.x * 0.4, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp((p.team === 0 ? 3.2 : FIELD.zMax - 3.2), 1.4, FIELD.zMax - 1.4));
+      }
     }
     p.goal.x = clamp(p.goal.x, FIELD.xMin + 0.4, FIELD.xMax - 0.4);
     p.goal.z = clamp(p.goal.z, 0.6, FIELD.zMax - 0.6);
@@ -2015,8 +2066,8 @@ function partijThink(dt) {
 
 function partijTryShot(p, type) {
   const goalZ = p.team === 0 ? FIELD.zMax + 0.05 : -0.05;
-  const tx = (G.aim.touchSet ? G.aim.x : rand(-1.0, 1.0));
-  const ty = G.aim.touchSet ? G.aim.y : rand(0.4, 1.5);
+  const tx = (G.aim.touchSet ? clamp(G.aim.x, -1.05, 1.05) : rand(-0.8, 0.8));
+  const ty = G.aim.touchSet ? G.aim.y : rand(0.55, 1.4);
   const target = new THREE.Vector3(tx, ty, goalZ);
   const S = type === 'special' && p.special ? p.special : (SHOTS[type] || SHOTS.schot);
   const T = clamp(ball.pos.distanceTo(target) / (S.speed || 16), 0.35, 1.5);
