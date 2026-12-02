@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tienen">
+<meta name="theme-color" content="#1d2b3a">
+<title>Tienen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css?v=__V__">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="board"></div>
+    <div id="topbtns">
+      <button id="btnMute" class="ibtn" aria-label="Geluid">🔊</button>
+      <button id="btnPause" class="ibtn" aria-label="Pauze">⏸</button>
+    </div>
+  </div>
+  <div id="ready"></div>
+  <div id="banner"><div id="bannerBig"></div><div id="bannerSmall"></div></div>
+  <div id="hintwrap">
+    <div id="hint"></div>
+    <button id="btnGuide" class="mini">bediening</button>
+  </div>
+  <div id="guide" class="hidden"></div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="menuInner">
+    <h1 id="title"><span class="t1">TIENEN</span><span class="t2">straatvoetbal</span></h1>
+    <div class="bigbtns">
+      <button class="btn big" id="btnAlone"><span class="ico">⚽</span>Alleen</button>
+      <button class="btn big alt" id="btnTogether"><span class="ico">🎮</span>Samen</button>
+    </div>
+    <button class="mini" id="btnMore">meer ▾</button>
+    <div id="more" class="hidden">
+      <div class="row"><span>Spelers</span>
+        <button class="btn seg" data-pc="3">3</button><button class="btn seg" data-pc="4">4</button></div>
+      <div class="row"><span>Eerste keeper</span>
+        <button class="btn seg" data-fk="random">loting</button><button class="btn seg" data-fk="bod">bod</button></div>
+      <div class="row"><button class="btn small" id="btnRules">Spelregels</button><button class="btn small" id="btnControls">Bediening</button></div>
+      <div class="ver" id="ver"></div>
+    </div>
+  </div>
+</div>
+
+<div id="lobby" class="screen hidden">
+  <div class="menuInner">
+    <h2>Samen spelen</h2>
+    <p class="sub">Druk op een knop om mee te doen</p>
+    <div id="slots"></div>
+    <p class="sub" id="lobbyTip" style="font-size:14px;opacity:.75"></p>
+    <div class="bigbtns">
+      <button class="btn big" id="btnStartTogether">Start</button>
+    </div>
+    <button class="mini" id="btnLobbyBack">terug</button>
+  </div>
+</div>
+
+<div id="bodScreen" class="screen hidden">
+  <div class="menuInner">
+    <h2>Bieden</h2>
+    <p class="sub">Laagste bod gaat op doel, met zoveel punten</p>
+    <div id="bodVal">7</div>
+    <div class="bigbtns row3">
+      <button class="btn big" id="bodMin">−</button>
+      <button class="btn big" id="bodOk">Bied</button>
+      <button class="btn big" id="bodPlus">+</button>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="screen dim hidden">
+  <div class="menuInner">
+    <h2>Pauze</h2>
+    <div class="bigbtns">
+      <button class="btn big" id="btnResume">Verder</button>
+      <button class="btn big alt" id="btnRestart">Opnieuw</button>
+      <button class="btn small" id="btnToMenu">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="result" class="screen dim hidden">
+  <div class="menuInner">
+    <h2 id="resTitle"></h2>
+    <ol id="resList"></ol>
+    <div class="bigbtns">
+      <button class="btn big" id="btnAgain">Nog een potje</button>
+      <button class="btn small" id="btnResMenu">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="sheet" class="screen dim hidden">
+  <div class="menuInner sheetInner">
+    <div id="sheetBody"></div>
+    <button class="btn big" id="btnSheetClose">Oké</button>
+  </div>
+</div>
+
+<div id="rotate" class="hidden"></div>
+<div id="loading">Laden…</div>
+<script type="module" src="js/main.js?v=__V__"></script>
+</body>
+</html>
