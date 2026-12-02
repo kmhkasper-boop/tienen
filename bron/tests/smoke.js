@@ -4,7 +4,7 @@ const { chromium, webkit, devices } = require('playwright');
   const ctx = await br.newContext({ viewport: { width: 1100, height: 700 } });
   const p = await ctx.newPage(); const errs = [];
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PE ' + e.message));
-  await p.goto('http://localhost:8931/?nosw', { waitUntil: 'load' }); await p.waitForTimeout(2500);
+  await p.goto('http://localhost:8931/?nosw&nointro', { waitUntil: 'load' }); await p.waitForTimeout(2500);
   await p.screenshot({ path: 'shots/s_menu.png' });
   await p.click('#btnAlone'); await p.waitForTimeout(4500);
   await p.screenshot({ path: 'shots/s_play1.png' });

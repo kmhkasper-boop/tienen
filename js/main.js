@@ -3,7 +3,7 @@ import { buildWorld, makeBall, makeCharacter, animateCharacter, setAnim, FIELD }
 import * as SND from './audio.js';
 import { onInput, aim, pollKeyboardAim, pollPads, padInfo, setTouchTarget, setTouchEnabled } from './input.js';
 
-const VERSION = '20261202-155136';
+const VERSION = '20261202-175809';
 const Q = new URLSearchParams(location.search);
 const SPEED = +(Q.get('speed') || 1);
 const START_PTS = +(Q.get('pts') || 10);
@@ -64,14 +64,28 @@ const SHOTS = {
   hak: { label: 'Hakje', pts: 2, speed: 11, win: [0.045, 0.11, 0.2], anim: 'heel', y: 0.5 },
   omhaal: { label: 'Omhaal', pts: 3, speed: 15.5, win: [0.035, 0.085, 0.17], anim: 'bicycle', y: 1.0 },
 };
-const WIN = { juggle: [0.07, 0.15, 0.24], pass: [0.07, 0.15, 0.24], keeper: [0.07, 0.15, 0.24], finale: [0.07, 0.16, 0.26] };
+const WIN = { juggle: [0.07, 0.15, 0.24], pass: [0.07, 0.15, 0.24], keeper: [0.09, 0.19, 0.3], finale: [0.07, 0.16, 0.26] };
+const DIFF = {
+  makkelijk: { win: 1.6, mistake: 0.16, wide: 0.15, keepMul: 0.75, slow: 0.6, reach: 1.25, streak: 2, early: true, aimMul: 0.7 },
+  normaal: { win: 1.25, mistake: 0.09, wide: 0.09, keepMul: 1.0, slow: 0.7, reach: 1.0, streak: 2, early: true, aimMul: 0.85 },
+  moeilijk: { win: 1.0, mistake: 0.04, wide: 0.05, keepMul: 1.15, slow: 0.82, reach: 0.85, streak: 3, early: false, aimMul: 1.0 },
+};
 
 const G = {
   screen: 'menu', mode: 'alone', players: [], keeper: 0, phase: 'idle', gt: 0, paused: false,
   timeScale: 1, slowUntil: 0, slowScale: 1, timers: [], pending: null, shot: null, popups: [], bubbles: [], stars: [],
   settings: { pc: +(localStorage.getItem('tienen_pc') || 3), fk: localStorage.getItem('tienen_fk') || 'random' },
-  lobby: [], lastSrcType: isTouch ? 'touch' : 'kb', finale: null, juggles: 0, stats: { goals: 0 },
+  lobby: [], lastSrcType: isTouch ? 'touch' : 'kb', finale: null, juggles: 0, stats: { goals: 0 }, drill: null, saveStreak: 0,
 };
+G.settings.diff = localStorage.getItem('tienen_diff') || 'normaal';
+G.settings.hints = localStorage.getItem('tienen_hints') !== '0';
+G.known = (() => { try { return JSON.parse(localStorage.getItem('tienen_known') || '{}'); } catch (e) { return {}; } })();
+G.gamesPlayed = +(localStorage.getItem('tienen_games') || 0);
+const D = () => (G.mode === 'tutorial' ? DIFF.makkelijk : DIFF[G.settings.diff] || DIFF.normaal);
+const winMul = () => D().win * (!G.drill && G.gamesPlayed < 3 ? 1.15 : 1);
+const helpMode = () => G.settings.hints && (!!G.drill || G.gamesPlayed < 4);
+function learned(a) { G.known[a] = (G.known[a] || 0) + 1; try { localStorage.setItem('tienen_known', JSON.stringify(G.known)); } catch (e) { } }
+const knows = a => (G.known[a] || 0) >= 3;
 const ball = { pos: new THREE.Vector3(0, BALL_R, 6), vel: new THREE.Vector3(), state: 'dead', lastToucher: -1, scoreklaar: false, held: null, spin: new THREE.Vector3(), trail: [], bounces: 0 };
 
 function makePlayer(i, cfg) {
@@ -83,7 +97,8 @@ function makePlayer(i, cfg) {
 function clearPlayers() { for (const p of G.players) scene.remove(p.char.root); G.players = []; }
 function fieldPlayers() { return G.players.filter(p => p.i !== G.keeper); }
 const keeperP = () => G.players[G.keeper];
-const isHumanTurnSrc = (p, src) => p.isHuman && (G.mode === 'alone' || AUTO ? true : (p.src === src || (p.src === 'device' && (src === 'kb' || src === 'touch'))));
+const solo = () => G.mode !== 'together';
+const isHumanTurnSrc = (p, src) => p.isHuman && (solo() || AUTO ? true : (p.src === src || (p.src === 'device' && (src === 'kb' || src === 'touch'))));
 
 function homePositions(n) {
   return n === 2 ? [[-2.6, 8.2], [2.6, 9.6]] : [[-3.2, 8.0], [0.4, 10.6], [3.3, 8.4]];
@@ -127,7 +142,7 @@ const CTRL_TEXT = {
   pad: { pass: '<b>L</b> / <b>R</b> = overspelen', juggle: '<b>onderste knop</b> = hooghouden', shoot: '<b>rechter knop</b> = schieten (richt met stick)', tricks: '<b>bovenste</b> kop · <b>linker</b> hak · <b>onder → links</b> omhaal', keeper: '<b>stick</b> = duiken · <b>rechter knop</b> = vangen', fin: '<b>rechter knop</b> = schieten!' },
 };
 function ctrlType(p) {
-  if (G.mode === 'alone' || AUTO) return G.lastSrcType;
+  if (solo() || AUTO) return G.lastSrcType;
   if (!p.src) return 'kb';
   return p.src.startsWith('pad') ? 'pad' : (G.lastSrcType === 'pad' ? 'touch' : G.lastSrcType);
 }
@@ -135,22 +150,24 @@ let lastHint = '';
 function updateHint() {
   let h = '';
   const pd = G.pending;
+  const sk = ball.scoreklaar || !!(pd && pd.pass && pd.kind === 'receive' && !pd.resolved);
   if (G.screen === 'play' && !G.paused) {
-    if (pd && !pd.resolved && pd.who.isHuman) {
+    const need = pd && pd.kind === 'keeper' ? 'keeper' : pd && pd.kind === 'finale' ? 'finshot' : sk ? 'shoot' : 'pass';
+    if (pd && !pd.resolved && pd.who.isHuman && !G.drill && G.settings.hints && (!knows(need) || G.mode === 'together')) {
       const T = CTRL_TEXT[ctrlType(pd.who)]; const pre = G.mode === 'together' ? `<span style="color:${pd.who.color}">●</span> ${pd.who.short}: ` : '';
       if (pd.kind === 'keeper') h = pre + T.keeper;
       else if (pd.kind === 'finale') h = pre + T.fin;
-      else if (!ball.scoreklaar) h = pre + T.pass + '<br><small>' + T.juggle + '</small>';
+      else if (!sk) h = pre + T.pass + '<br><small>' + T.juggle + '</small>';
       else h = pre + T.shoot + '<br><small>' + T.tricks + '</small>';
     }
   }
   if (h !== lastHint) { $('hint').innerHTML = h; lastHint = h; }
   const r = $('ready');
   const showReady = G.screen === 'play' && (G.phase === 'live' || G.phase === 'shot');
-  r.style.visibility = showReady ? 'visible' : 'hidden';
-  const txt = ball.scoreklaar ? '⚡ Scoreklaar!' : '↔ Eerst overspelen';
+  r.style.visibility = showReady && !G.drill ? 'visible' : 'hidden';
+  const txt = sk ? '⚡ Scoreklaar!' : '↔ Eerst overspelen';
   if (r.textContent !== txt) r.textContent = txt;
-  r.classList.toggle('on', ball.scoreklaar);
+  r.classList.toggle('on', sk);
 }
 function guideHTML() {
   const sec = { touch: `<h4>📱 Aanraken</h4><table>
@@ -196,7 +213,7 @@ const RULES_HTML = `<h3>Spelregels Tienen</h3>
 
 // ---------- schermen ----------
 function show(id) {
-  for (const s of ['menu', 'lobby', 'pause', 'result', 'bodScreen']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['menu', 'lobby', 'pause', 'result', 'bodScreen', 'firstrun', 'tutdone']) $(s).classList.toggle('hidden', s !== id);
   focusIdx = 0; updateFocus();
 }
 function openSheet(html) { $('sheetBody').innerHTML = html; $('sheet').classList.remove('hidden'); focusIdx = 0; updateFocus(); }
@@ -205,9 +222,11 @@ function closeSheet() { $('sheet').classList.add('hidden'); focusIdx = 0; update
 function syncSettingsUI() {
   document.querySelectorAll('[data-pc]').forEach(b => b.classList.toggle('on', +b.dataset.pc === G.settings.pc));
   document.querySelectorAll('[data-fk]').forEach(b => b.classList.toggle('on', b.dataset.fk === G.settings.fk));
+  document.querySelectorAll('[data-df]').forEach(b => b.classList.toggle('on', b.dataset.df === G.settings.diff));
+  document.querySelectorAll('[data-hl]').forEach(b => b.classList.toggle('on', (b.dataset.hl === '1') === G.settings.hints));
 }
 function goMenu() {
-  G.screen = 'menu'; G.paused = false; G.timers = []; G.pending = null; G.shot = null; G.finale = null;
+  G.screen = 'menu'; G.paused = false; G.timers = []; G.pending = null; G.shot = null; G.finale = null; stopDrill(); G.mode = 'menu';
   clearPlayers(); demoSetup();
   $('hud').classList.add('hidden'); show('menu'); setTouchEnabled(true);
 }
@@ -220,7 +239,7 @@ function demoSetup() {
 }
 
 function startGame(mode, humans) {
-  G.mode = mode; clearPlayers(); G.timers = []; G.pending = null; G.shot = null; G.finale = null; G.stats = { goals: 0 };
+  stopDrill(); G.mode = mode; clearPlayers(); G.timers = []; G.pending = null; G.shot = null; G.finale = null; G.stats = { goals: 0, switches: 0 }; G.saveStreak = 0;
   const n = Math.max(G.settings.pc, humans.length);
   const ai = [...ROSTER].sort(() => Math.random() - 0.5);
   const cfgs = humans.map((h, k) => ({ name: mode === 'alone' ? 'Jij' : 'Speler ' + (k + 1), short: mode === 'alone' ? 'Jij' : 'Speler ' + (k + 1), isHuman: true, src: h.src, look: HUMAN_LOOKS[k % 4], skill: 0.65, tricks: 0.4, keep: 0.6 }));
@@ -237,6 +256,7 @@ function beginMatch() {
   G.phase = 'intro'; assignHomes(); for (const p of G.players) { p.pos.copy(p.home); }
   renderBoard();
   banner('TIENEN!', `${keeperP().name} begint op doel`, '#ffd23f', 2.0); SND.play('whistle');
+  if (keeperP().isHuman && !AUTO && G.settings.hints && !knows('keeper')) later(1.0, () => popup('Jij keept: ' + cueShort('keeper'), null, '#fff', 22, 2.4, [W / 2, H * 0.6]));
   later(2.0, newAttack);
 }
 let bodVal = 7;
@@ -296,6 +316,7 @@ function inBox(p) { return Math.abs(p.x) < FIELD.boxHalfW && p.z < FIELD.boxDept
 
 // ---------- spelverloop ----------
 function newAttack() {
+  if (G.drill) return drillFeed();
   if (G.screen !== 'play' || G.finale) return;
   G.phase = 'throwing'; ball.scoreklaar = false; G.shot = null; G.pending = null; G.juggles = 0;
   assignHomes();
@@ -327,6 +348,8 @@ function setPending(who, kind, T, contact, extra = {}) {
   if (!who.isHuman || AUTO) {
     const sk = kind === 'keeper' ? who.keep : who.skill;
     G.pending.aiDt = gauss() * ((1 - sk) * 0.16 + 0.025);
+    if (G.drill) G.pending.aiDt = 0;
+    else if (kind === 'receive' && !AUTO && Math.random() < D().mistake) { G.pending.aiDt = (Math.random() < 0.5 ? -1 : 1) * rand(0.32, 0.42); G.pending.aiMistake = true; }
   }
 }
 function quality(dt, win) {
@@ -335,8 +358,9 @@ function quality(dt, win) {
 }
 const QCOL = { perfect: '#ffd23f', goed: '#7CFC8A', matig: '#ffa94d', vroeg: '#ff6b5b', laat: '#ff6b5b' };
 const QTXT = { perfect: 'PERFECT!', goed: 'GOED', matig: 'MATIG', vroeg: 'TE VROEG', laat: 'TE LAAT' };
-function feedback(q) {
+function feedback(q, why) {
   popup(QTXT[q], ball.pos.clone().add(new THREE.Vector3(0, 0.45, 0)), QCOL[q], q === 'perfect' ? 34 : 28);
+  if (why && helpMode()) popup(why, ball.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), '#fff', 17, 1.8);
   SND.play(q === 'perfect' ? 'perfect' : q === 'goed' ? 'good' : q === 'matig' ? 'meh' : 'miss', 0.8);
 }
 
@@ -344,8 +368,18 @@ function humanPrimitive(e) {
   const pd = G.pending; if (!pd || pd.resolved || !pd.who.isHuman || AUTO) return;
   if (!isHumanTurnSrc(pd.who, e.src)) return;
   const tg = toGameTime(e.t);
-  if (tg < pd.tPerfect - 0.5) return; // veel te vroeg: negeren
+  if (tg < pd.tPerfect - 0.6) return; // veel te vroeg: negeren
+  if (pd.lockUntil && realNow() < pd.lockUntil) return;
   const T = e.type;
+  if (!['UP', 'DOWN', 'TAP', 'PASS', 'CIRCLE', 'KOP', 'HAK', 'LEFT', 'RIGHT', 'STICKUP'].includes(T)) return;
+  if (pd.kind === 'receive' && (T === 'LEFT' || T === 'RIGHT' || T === 'STICKUP')) return;
+  // te vroeg: (behalve op moeilijk) niet meetellen, even wachten en opnieuw
+  if (!pd.buf && D().early && tg < pd.tPerfect - winFor(pd, { type: 'juggle' })[2]) {
+    pd.lockUntil = realNow() + 0.22; G.earlyCount = (G.earlyCount || 0) + 1;
+    popup('te vroeg', ball.pos.clone().add(new THREE.Vector3(0, 0.45, 0)), '#ff8a7a', 22, 0.7);
+    if (helpMode()) popup('wacht tot de ring de cirkel raakt', ball.pos.clone().add(new THREE.Vector3(0, 0.05, 0)), '#fff', 16, 1.4);
+    SND.play('click'); return;
+  }
   if (pd.kind === 'keeper') {
     let d = null;
     if (T === 'LEFT' || (T === 'PASS' && e.dir < 0)) d = 'L'; else if (T === 'RIGHT' || (T === 'PASS' && e.dir > 0)) d = 'R';
@@ -381,17 +415,20 @@ function humanPrimitive(e) {
     case 'PASS': return resolve(pd, { type: 'pass', dir: e.dir }, tg);
   }
 }
-function winFor(pd, action) {
-  if (pd.kind === 'keeper') return WIN.keeper;
-  if (pd.kind === 'finale') return WIN.finale;
-  if (action && action.type === 'shot') return SHOTS[action.shot].win;
-  return (action && WIN[action.type]) || WIN.juggle;
+function winFor(pd, action, raw) {
+  let w;
+  if (pd.kind === 'keeper') w = WIN.keeper;
+  else if (pd.kind === 'finale') w = WIN.finale;
+  else if (action && action.type === 'shot') w = SHOTS[action.shot].win;
+  else w = (action && WIN[action.type]) || WIN.juggle;
+  if (raw || !pd.who.isHuman || AUTO) return w;
+  const m = winMul(); return w.map(x => x * m);
 }
 function resolve(pd, action, tg) {
   pd.resolved = true; pd.action = action;
   const q = quality(tg - pd.tPerfect, winFor(pd, action));
-  pd.quality = q; pd.resolvedAt = G.gt; feedback(q);
-  if (pd.kind === 'keeper') return keeperAct(pd);
+  pd.quality = q; pd.resolvedAt = G.gt; feedback(q, q === 'vroeg' ? 'wacht op de ring' : q === 'laat' ? 'iets eerder drukken' : '');
+  if (pd.kind === 'keeper') { G.lastKeeperPress = true; return keeperAct(pd); }
 }
 G.aim = { x: 0, y: 0.75, touchSet: false };
 const raycaster = new THREE.Raycaster();
@@ -412,7 +449,9 @@ function tappedTeammate(x, y, me) {
 function aiDecide(pd) {
   const p = pd.who; const r = Math.random();
   let a;
-  if (pd.kind === 'finale') a = { type: 'finshot' };
+  if (pd.force) a = { ...pd.force };
+  else if (G.drill && pd.kind === 'receive') a = { type: 'pass' };
+  else if (pd.kind === 'finale') a = { type: 'finshot' };
   else if (!ball.scoreklaar && !pd.pass) a = (pd.fromKeeper ? r < 0.3 : (G.juggles < 1 && r < 0.35)) ? { type: 'juggle' } : { type: 'pass' };
   else {
     const humMate = G.mode === 'alone' && fieldPlayers().some(m => m.isHuman && m !== p);
@@ -420,8 +459,8 @@ function aiDecide(pd) {
     else if (r < (humMate ? 0.45 : 0.18)) a = { type: 'pass' };
     else { const t = Math.random(); a = { type: 'shot', shot: t < p.tricks * 0.22 ? 'omhaal' : t < p.tricks * 0.5 ? 'kop' : t < p.tricks * 0.7 ? 'hak' : 'schot' }; }
   }
-  if (a.type === 'shot') { G.aim.x = (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1.35); G.aim.y = rand(0.3, 1.6); }
-  pd.resolved = true; pd.action = a; pd.quality = quality(pd.aiDt, winFor(pd, a)); pd.resolvedAt = G.gt;
+  if (a.type === 'shot') { G.aim.x = (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1.35); G.aim.y = rand(0.3, 1.6); if (pd.force) { G.aim.x = rand(-1.25, 1.25); G.aim.y = rand(0.3, 1.5); } }
+  pd.resolved = true; pd.action = a; pd.quality = quality(pd.aiDt, winFor(pd, a, true)); pd.resolvedAt = G.gt;
 }
 
 function execute(pd) {
@@ -435,10 +474,12 @@ function execute(pd) {
   }
   if (!ok) {
     if (pd.kind === 'finale') return finaleShot(p, 'mis');
+    if (!p.isHuman) bubble(p, pick(['Oeps!', 'Mis!', 'Ai!']));
     setAnim(p.char, 'kick', 0.45); ball.vel.x += rand(-1.5, 1.5); ball.vel.z += rand(-1, 1); ball.lastToucher = p.i;
     return;
   }
   if (a.type === 'finshot') return finaleShot(p, q);
+  if (p.isHuman && !AUTO) { learned(a.type === 'shot' ? (a.shot === 'schot' ? 'shoot' : a.shot) : a.type); if (G.drill) drillEvent({ kind: 'action', type: a.type, shot: a.shot, q }); }
   if (a.type === 'juggle') {
     G.juggles++;
     setAnim(p.char, 'juggle', 0.35); SND.play('touch');
@@ -485,8 +526,11 @@ function onGround(byLine = false) {
   if (G.screen !== 'play') return;
   if (G.phase === 'shot') { if (G.shot && ball.pos.z > 0.05 && !G.shot.crossed) G.shot.bounced = true; return; }
   if (G.phase !== 'live') return;
-  if (G.pending && !G.pending.resolved && G.pending.who.isHuman && G.pending.kind === 'receive' && !AUTO) feedback('laat');
+  const pdg = G.pending;
+  if (pdg && !pdg.resolved && pdg.who.isHuman && pdg.kind === 'receive' && !AUTO) feedback('laat', 'druk als de ring de cirkel raakt');
+  if (pdg && !pdg.who.isHuman && pdg.aiMistake) bubble(pdg.who, pick(['Oeps!', 'Mis!', 'Ai!']));
   G.pending = null; G.phase = 'dead';
+  if (G.drill) { banner('Bal op de grond', '', '#fff', 1.0); drillEvent({ kind: 'ground' }); scheduleFeed(1.2); return; }
   const lt = G.players[ball.lastToucher];
   const isField = lt && lt.i !== G.keeper;
   if (outOfField(ball.pos, byLine ? 0.4 : 0.05)) {
@@ -507,7 +551,7 @@ function onGround(byLine = false) {
 
 function shoot(p, type, q) {
   const S = SHOTS[type];
-  G.phase = 'shot'; G.juggles = 0;
+  G.phase = 'shot'; G.juggles = 0; G.lastKeeperPress = false;
   const k = keeperP();
   const humanAim = p.isHuman && !AUTO;
   let tx = G.aim.x, ty = G.aim.y;
@@ -517,12 +561,17 @@ function shoot(p, type, q) {
     if (q === 'perfect' && type !== 'schot') tx = Math.sign(tx || 1) * clamp(Math.abs(tx), 0.9, 1.25);
   }
   G.aim.touchSet = false;
-  const err = q === 'perfect' ? 0.12 : q === 'goed' ? 0.38 : 0.85;
+  let wide = false;
+  if (!humanAim && !G.drill) {
+    if (k.isHuman && !AUTO) tx *= D().aimMul;
+    if (Math.random() < D().wide + (k.isHuman && !AUTO ? 0.05 : 0)) { wide = true; tx = (Math.random() < 0.5 ? -1 : 1) * rand(1.8, 2.5); ty = rand(0.5, 1.6); }
+  }
+  const err = wide ? 0.1 : q === 'perfect' ? 0.12 : q === 'goed' ? 0.38 : 0.85;
   tx += gauss() * err; ty += gauss() * err * 0.8;
   if (q === 'matig' && type === 'schot' && Math.random() < 0.3) ty = -0.5; // laag: stuitert voor de lijn
   ty = Math.max(-0.6, ty);
   const target = new THREE.Vector3(tx, ty, -0.05);
-  const slow = k.isHuman && !AUTO ? 0.72 : 1;
+  const slow = k.isHuman && !AUTO ? (G.mode === 'tutorial' ? 0.55 : D().slow) : 1;
   const dist = ball.pos.distanceTo(target);
   const T = clamp(dist / (S.speed * slow), 0.38, 1.6);
   const away = type === 'hak' || type === 'omhaal';
@@ -535,9 +584,9 @@ function shoot(p, type, q) {
   kickBall(p, target, T);
   G.shot = { by: p, type, q, T, t0: G.gt, cross: { x: tx, y: ty }, scoreklaar: ball.scoreklaar, crossed: false, bounced: false, saved: null, done: false };
   const dx = tx - k.pos.x;
-  if (k.isHuman && !AUTO) { setPending(k, 'keeper', T * 0.86, target, {}); return; }
+  if (k.isHuman && !AUTO) { setPending(k, 'keeper', T * 0.84, target, {}); return; }
   const onTarget = Math.abs(tx) < FIELD.goalHalfW && ty < FIELD.goalH && ty > -0.1;
-  let pSave = k.keep * (1 - clamp((Math.abs(dx) - 0.35) / 1.3, 0, 0.75)) * (ty > 1.5 ? 0.8 : 1) * { schot: 1, kop: 0.9, hak: 0.85, omhaal: 0.7 }[type] * { perfect: 0.55, goed: 0.85, matig: 1.05 }[q];
+  let pSave = (G.drill ? 1 : D().keepMul) * k.keep * (1 - clamp((Math.abs(dx) - 0.35) / 1.3, 0, 0.75)) * (ty > 1.5 ? 0.8 : 1) * { schot: 1, kop: 0.9, hak: 0.85, omhaal: 0.7 }[type] * { perfect: 0.55, goed: 0.85, matig: 1.05 }[q];
   if (G.mode === 'alone' && p.isHuman) pSave *= 0.9;
   const willSave = onTarget && Math.random() < pSave;
   const shotRef = G.shot;
@@ -554,40 +603,50 @@ function keeperDive(k, dir, reach, ty) {
   k.char.extra.dir = dir; setAnim(k.char, 'dive', 0.9 * reach + 0.2);
 }
 function keeperAct(pd) {
+  // menselijke keeper: ruime 'magneet' als de richting ongeveer klopt en je op tijd bent
   const k = pd.who; const sh = G.shot; if (!sh) return;
   const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
   const sx = Math.sign(camRight.x) || 1;
-  const wdir = pd.action.dir === 'L' ? -sx : pd.action.dir === 'R' ? sx : 0;
-  keeperDive(k, wdir, 1, pd.action.dir === 'U' ? 2 : 0.5);
-  const dx = sh.cross.x - k.pos.x;
-  const zone = Math.abs(dx) > 0.55 ? Math.sign(dx) : 0;
-  const high = sh.cross.y > 1.3;
+  const dk = pd.action.dir;
+  const wdir = dk === 'L' ? -sx : dk === 'R' ? sx : 0;
+  keeperDive(k, wdir, 1, dk === 'U' ? 2 : 0.5);
+  const dx = sh.cross.x - k.pos.x, cy = sh.cross.y, adx = Math.abs(dx);
   const q = pd.quality;
-  let ok = false, isCatch = false;
-  if (q === 'perfect' || q === 'goed' || (q === 'matig' && Math.random() < 0.4)) {
-    if (zone !== 0 && wdir === zone) ok = true;
-    if (zone === 0 && (pd.action.dir === 'C' || pd.action.dir === 'U')) { ok = true; isCatch = pd.action.dir === 'C' && !high; }
-    if (Math.abs(dx) > 1.25 && q !== 'perfect') ok = ok && Math.random() < 0.5;
+  if (q === 'vroeg' || q === 'laat') return;
+  const reach = D().reach * { perfect: 1.75, goed: 1.5, matig: 1.2 }[q];
+  let save = false, kind = 'parry';
+  if (wdir !== 0) {
+    if ((Math.sign(dx) === wdir || adx < 0.65) && adx <= reach + 0.3 && cy < 2.4) save = true;
+    if (save && q === 'perfect' && adx < 0.9 && cy < 1.7) kind = 'catch';
+  } else {
+    if (adx <= reach * 0.62 + 0.15 && cy < 2.4) { save = true; kind = (dk === 'C' && cy < 1.75 && q !== 'matig') || (dk === 'U' && cy > 1.2 && q === 'perfect') ? 'catch' : 'parry'; }
   }
-  const onTarget = Math.abs(sh.cross.x) < FIELD.goalHalfW && sh.cross.y < FIELD.goalH;
-  if (ok && onTarget) {
+  if (save && kind === 'parry' && q === 'matig') kind = 'tip';
+  const onTarget = Math.abs(sh.cross.x) < FIELD.goalHalfW && sh.cross.y < FIELD.goalH && sh.cross.y > -0.1;
+  if (!onTarget) return;
+  if (save) {
+    learned('keeper');
     const waitT = Math.max(0, sh.t0 + sh.T * 0.9 - G.gt);
-    later(waitT, () => { if (G.shot === sh && !sh.done) keeperSave(k, isCatch); });
+    later(waitT, () => { if (G.shot === sh && !sh.done) keeperSave(k, kind); });
+  } else {
+    later(Math.max(0, sh.t0 + sh.T - G.gt), () => popup(wdir !== 0 && Math.sign(dx) !== wdir ? 'andere kant!' : 'net niet!', k.pos.clone().add(new THREE.Vector3(0, 2.3, 0)), '#ff8a7a', 22, 1.3));
   }
 }
-function keeperSave(k, isCatch) {
+function keeperSave(k, kind) {
+  const isCatch = kind === true || kind === 'catch';
   const sh = G.shot; sh.done = true; sh.saved = isCatch ? 'catch' : 'parry'; G.phase = 'dead'; G.pending = null;
   SND.play('save'); SND.play('oeh', 0.7);
-  if (isCatch) {
-    ball.held = k; setAnim(k.char, 'catch', 1.2);
-    banner('Gevangen!', `${sh.by.name} moet op doel`, '#ffd23f');
-    bubble(k, 'Hebbes!');
-    later(1.8, () => switchKeeper(sh.by));
-  } else {
-    ball.vel.set(rand(-1, 1) * 2 + Math.sign(ball.pos.x || 1) * 4, rand(3, 5), 3);
-    banner('Redding!', 'De keeper krijgt de bal', '#7CFC8A');
-    bubble(k, pick(['Mooi niet!', 'Hier niet!', 'Pakken!']));
-    later(1.7, newAttack);
+  const label = isCatch ? 'Gevangen!' : kind === 'tip' ? 'Getikt!' : 'Redding!';
+  if (isCatch) { ball.held = k; setAnim(k.char, 'catch', 1.2); bubble(k, 'Hebbes!'); }
+  else { ball.vel.set(rand(-1, 1) * 2 + Math.sign(ball.pos.x || 1) * 4, rand(3, 5), 3); bubble(k, pick(['Mooi niet!', 'Hier niet!', 'Pakken!'])); }
+  if (G.drill) { banner(label, '', isCatch ? '#ffd23f' : '#7CFC8A', 1.2); drillEvent({ kind: k.isHuman ? 'save' : 'saved', catch: isCatch }); scheduleFeed(1.4); return; }
+  G.saveStreak = (G.saveStreak || 0) + 1;
+  const need = D().streak;
+  if (isCatch) { banner(label, `${sh.by.name} moet op doel`, '#ffd23f'); later(1.8, () => switchKeeper(sh.by)); }
+  else if (G.saveStreak >= need) { banner(label, `${G.saveStreak}x op rij gered! ${sh.by.name} moet op doel`, '#7CFC8A', 2.0); later(2.0, () => switchKeeper(sh.by)); }
+  else {
+    banner(label, k.isHuman && !AUTO ? `Nog ${need - G.saveStreak}x redden of 1x vangen = eruit` : 'De keeper krijgt de bal', '#7CFC8A', 1.7);
+    later(1.8, newAttack);
   }
 }
 function crossLine(prev) {
@@ -599,6 +658,11 @@ function crossLine(prev) {
   const inGoal = Math.abs(x) < FIELD.goalHalfW - BALL_R * 0.3 && y < FIELD.goalH;
   sh.done = true; G.phase = 'dead'; G.pending = null;
   const by = sh.by;
+  if (G.drill) {
+    if (inGoal && !sh.bounced && sh.scoreklaar) { SND.play('juich', 0.7); banner('GOAL!', SHOTS[sh.type].label, '#ffd23f', 1.3); drillEvent({ kind: by.isHuman ? 'goal' : 'conceded', shot: sh.type, q: sh.q }); }
+    else { banner(!inGoal ? 'Naast!' : sh.bounced ? 'Stuitbal!' : 'Telt niet!', !inGoal || sh.bounced ? '' : 'Eerst door de lucht overspelen', '#ff9f43', 1.3); drillEvent({ kind: by.isHuman ? 'miss' : 'wide' }); }
+    scheduleFeed(1.5); return;
+  }
   if (!inGoal) {
     banner('Naast!', `Uitbal. ${by.name} moet op doel`, '#ff9f43');
     if (Math.abs(x) < 6.5 && y < 3.2) neighbourShout(pick(['b1', 'b3']));
@@ -614,7 +678,8 @@ function crossLine(prev) {
   }
   const S = SHOTS[sh.type];
   let pts = S.pts; if (sh.type === 'omhaal' && sh.q === 'perfect') pts = 5;
-  const k = keeperP(); k.points = Math.max(0, k.points - pts); G.stats.goals++;
+  const k = keeperP(); k.points = Math.max(0, k.points - pts); G.stats.goals++; G.saveStreak = 0;
+  if (k.isHuman && !AUTO && !G.lastKeeperPress) popup('duik! ← → ↑', k.pos.clone().add(new THREE.Vector3(0, 2.4, 0)), '#fff', 20, 1.5);
   renderBoard(); bumpChip(k.i);
   banner('GOAL!', `${S.label}${pts === 5 ? ' perfect' : ''}! ${k.name} −${pts}`, '#ffd23f', 2.0);
   popup('−' + pts, k.pos.clone().add(new THREE.Vector3(0, 2.1, 0)), '#ff5b4a', 44, 1.6);
@@ -630,7 +695,7 @@ function switchKeeper(newK) {
   const old = keeperP();
   if (newK.i === old.i) return newAttack();
   G.phase = 'switching'; ball.held = null; ball.state = 'dead';
-  G.keeper = newK.i; renderBoard(); assignHomes();
+  G.keeper = newK.i; G.saveStreak = 0; G.stats.switches = (G.stats.switches || 0) + 1; renderBoard(); assignHomes();
   banner('Wissel!', `${newK.name} gaat op doel`, '#fff', 1.4);
   SND.play('whistle', 0.6);
   later(1.6, newAttack);
@@ -693,6 +758,7 @@ function finaleShot(p, q) {
 }
 function showResult() {
   G.screen = 'result'; G.phase = 'done'; G.pending = null;
+  G.gamesPlayed++; try { localStorage.setItem('tienen_games', G.gamesPlayed); } catch (e) { }
   const L = G.finale.loser; const ranked = [...G.players].sort((a, b) => b.points - a.points);
   const humanLost = L.isHuman && G.mode === 'alone';
   const humanWon = G.mode === 'alone' && !L.isHuman;
@@ -714,12 +780,18 @@ onInput(e => {
   if (G.screen === 'lobby') return lobbyInput(e);
   if (G.screen === 'play' && !G.paused) {
     if (e.type === 'START') return pauseGame();
+    if (G.drill && G.drill.mode === 'training') {
+      if (e.type === 'DIGIT' && TRICKS[e.n - 1]) return setTrick(TRICKS[e.n - 1].id);
+      if (e.type === 'BACK' && e.src.startsWith('pad')) { const i = TRICKS.findIndex(t => t.id === G.drill.trick); return setTrick(TRICKS[(i + 1) % TRICKS.length].id); }
+    }
+    if (e.type === 'DIGIT') return;
     if (['NAV', 'OK', 'OKSPACE', 'ANY', 'POINTER', 'BACK'].includes(e.type)) return;
     if (!$('guide').classList.contains('hidden') && e.src === 'touch') { $('guide').classList.add('hidden'); return; }
     return humanPrimitive(e);
   }
   if (e.type === 'NAV') moveFocus(e.dx, e.dy);
   else if (e.type === 'OK' || e.type === 'OKSPACE') clickFocus();
+  else if (e.type === 'BACK' && G.screen === 'firstrun') skipFirstRun();
   else if ((e.type === 'START' || e.type === 'BACK') && G.screen === 'play' && G.paused) resumeGame();
 });
 let focusIdx = 0;
@@ -788,6 +860,22 @@ click('btnTogether', openLobby);
 click('btnMore', () => { $('more').classList.toggle('hidden'); $('btnMore').textContent = $('more').classList.contains('hidden') ? 'meer ▾' : 'minder ▴'; updateFocus(); });
 document.querySelectorAll('[data-pc]').forEach(b => b.addEventListener('click', () => { G.settings.pc = +b.dataset.pc; localStorage.setItem('tienen_pc', G.settings.pc); syncSettingsUI(); }));
 document.querySelectorAll('[data-fk]').forEach(b => b.addEventListener('click', () => { G.settings.fk = b.dataset.fk; localStorage.setItem('tienen_fk', G.settings.fk); syncSettingsUI(); }));
+document.querySelectorAll('[data-df]').forEach(b => b.addEventListener('click', () => { G.settings.diff = b.dataset.df; localStorage.setItem('tienen_diff', G.settings.diff); syncSettingsUI(); }));
+document.querySelectorAll('[data-hl]').forEach(b => b.addEventListener('click', () => {
+  G.settings.hints = b.dataset.hl === '1'; localStorage.setItem('tienen_hints', G.settings.hints ? '1' : '0');
+  if (G.settings.hints) { G.known = {}; localStorage.removeItem('tienen_known'); }
+  syncSettingsUI();
+}));
+function skipFirstRun() { localStorage.setItem('tienen_intro', '1'); G.screen = 'menu'; show('menu'); }
+click('btnLearn', () => startDrill('tutorial'));
+click('btnTrain', () => startDrill('training'));
+click('btnFirstLearn', () => { localStorage.setItem('tienen_intro', '1'); startDrill('tutorial'); });
+click('btnFirstSkip', skipFirstRun);
+click('btnTdPlay', () => { stopDrill(); startGame('alone', [{ src: 'any' }]); });
+click('btnTdTrain', () => { stopDrill(); startDrill('training'); });
+click('btnTdMenu', goMenu);
+click('btnLSkip', () => { if (G.drill && G.drill.mode === 'tutorial') { G.drill.token++; G.timers = []; G.pending = null; nextLesson(); } });
+click('btnLStop', goMenu);
 click('btnRules', () => openSheet(RULES_HTML));
 click('btnControls', () => openSheet(guideHTML()));
 click('btnSheetClose', closeSheet);
@@ -796,7 +884,7 @@ click('btnLobbyBack', goMenu);
 click('btnMute', toggleMute);
 click('btnPause', pauseGame);
 click('btnResume', resumeGame);
-click('btnRestart', () => { const c = G.lastPlayCfg; startGame(c.mode, c.humans); });
+click('btnRestart', () => { const c = G.lastPlayCfg; if (c.drill) { G.paused = false; startDrill(c.drill); } else startGame(c.mode, c.humans); });
 click('btnToMenu', goMenu);
 click('btnAgain', () => { const c = G.lastPlayCfg; startGame(c.mode, c.humans); });
 click('btnResMenu', goMenu);
@@ -816,6 +904,174 @@ $('title').addEventListener('click', async () => {
 });
 $('ver').textContent = 'versie ' + VERSION;
 
+// ---------- leren (tutorial) & trainen ----------
+const KEY = k => `<span class="key">${k}</span>`;
+const PADD = on => `<span class="padd">${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => [1, 3, 5, 7].includes(i) ? `<i class="${on.includes(i) ? 'on' : ''}"></i>` : '<b></b>').join('')}</span>`;
+const SW = (a, nx = 0, ny = -6) => `<span class="swipe" style="--nx:${nx}px;--ny:${ny}px">${a}</span>`;
+// per actie: groot (paneel) en kort (bij de bal)
+const CUES = {
+  receive: { kb: [KEY('↑') + ' of ' + KEY('J'), '↑ / J'], touch: [SW('↑') + '<span class="cap">veeg omhoog</span>', 'veeg ↑'], pad: [PADD([7]) + '<span class="cap">onderste knop</span>', 'Ⓐ onder'] },
+  juggle: { kb: [KEY('↑') + '<span class="cap">of W</span>', '↑'], touch: [SW('↑') + '<span class="cap">veeg omhoog</span>', 'veeg ↑'], pad: [PADD([7]) + '<span class="cap">onderste knop</span>', 'onderste knop'] },
+  pass: { kb: [KEY('J') + '<span class="cap">richt met</span>' + KEY('←') + KEY('→'), 'J = overspelen'], touch: [SW('←', -8, 0) + SW('→', 8, 0) + '<span class="cap">veeg opzij</span>', 'veeg ← →'], pad: [`${KEY('L')} ${KEY('R')}<span class="cap">schouderknop</span>`, 'L / R'] },
+  shoot: { kb: [KEY('Spatie') + '<span class="cap">richt met</span>' + KEY('←') + KEY('→'), 'Spatie = schiet'], touch: [SW('👆', 0, 4) + '<span class="cap">tik op het doel</span>', 'tik op het doel'], pad: [PADD([5]) + '<span class="cap">rechter knop</span>', 'rechter knop'] },
+  kop: { kb: [KEY('K') + '<span class="cap">(of ↑ dan Spatie)</span>', 'K = kop'], touch: [SW('↑') + '<span class="cap">dan</span>' + SW('👆', 0, 4) + '<span class="cap">snel op het doel tikken</span>', '↑ dan tik op doel'], pad: [PADD([1]) + '<span class="cap">bovenste knop</span>', 'bovenste knop'] },
+  hak: { kb: [KEY('H') + '<span class="cap">of ↓</span>', 'H = hak'], touch: [SW('↓', 0, 6) + '<span class="cap">veeg omlaag</span>', 'veeg ↓'], pad: [PADD([3]) + '<span class="cap">linker knop</span>', 'linker knop'] },
+  omhaal: { kb: [KEY('↑') + '<span class="cap">dan snel</span>' + KEY('↓'), '↑ dan ↓'], touch: [SW('⟳', 0, 0) + '<span class="cap">teken een rondje (of ↑↓)</span>', 'rondje ⟳'], pad: [PADD([7, 3]) + '<span class="cap">onder, dan snel links</span>', 'onder → links'] },
+  keeper: { kb: [KEY('←') + KEY('↑') + KEY('→') + '<span class="cap">duik</span>' + KEY('Spatie') + '<span class="cap">vang</span>', '← ↑ → duik'], touch: [SW('←', -8, 0) + SW('↑') + SW('→', 8, 0) + '<span class="cap">veeg = duik · tik = vang</span>', 'veeg ← ↑ →'], pad: ['🕹️<span class="cap">stick = duik</span>' + PADD([5]) + '<span class="cap">vang</span>', 'stick = duik'] },
+};
+const cueType = () => (G.players[0] ? ctrlType(G.players[0]) : G.lastSrcType);
+function cueHTML(a) { const c = CUES[a] || CUES.receive; return (c[cueType()] || c.kb)[0]; }
+function cueShort(a) { const c = CUES[a] || CUES.receive; return (c[cueType()] || c.kb)[1]; }
+
+const LESSONS = [
+  { t: 'Aannemen', txt: 'De bal komt naar je toe. Druk als de <b>ring de cirkel raakt</b>.', cue: 'receive', feed: 'receive', need: 2, done: 'Netjes!', count: ev => ev.kind === 'action' ? 1 : 0 },
+  { t: 'Hooghouden', txt: 'Hou de bal hoog: <b>3 keer</b> achter elkaar.', cue: 'juggle', feed: 'receive', need: 3, done: 'Wat een balgevoel!', count: ev => ev.kind === 'action' ? (ev.type === 'juggle' ? 1 : 'reset') : ev.kind === 'ground' ? 'reset' : 0 },
+  { t: 'Overspelen', txt: 'Speel <b>door de lucht</b> over naar Fatima. Pas daarna telt een goal.', cue: 'pass', feed: 'receive', need: 2, done: 'Zo gaat de bal gloeien!', count: ev => ev.kind === 'action' && ev.type === 'pass' ? 1 : 0 },
+  { t: 'Schieten', txt: 'Gloeit de bal? <b>Schiet</b> hem in de garage!', cue: 'shoot', feed: 'shot', need: 2, done: 'GOAL! Dat is −1 voor de keeper.', count: ev => ev.kind === 'goal' ? 1 : 0 },
+  { t: 'Kopbal', txt: 'Kop hem erin. Een kopbal is <b>−2</b> punten.', cue: 'kop', feed: 'shot', need: 1, done: 'Kopbal!', count: ev => ev.kind === 'action' && ev.shot === 'kop' ? 1 : 0 },
+  { t: 'Hakje', txt: 'Met je rug naar het doel: <b>hakje</b>, ook −2.', cue: 'hak', feed: 'shot', need: 1, done: 'Hakje!', count: ev => ev.kind === 'action' && ev.shot === 'hak' ? 1 : 0 },
+  { t: 'Omhaal', txt: 'De <b>omhaal</b>: lastig, maar −3 (perfect −5)!', cue: 'omhaal', feed: 'shot', need: 1, done: 'OMHAAL!', count: ev => ev.kind === 'action' && ev.shot === 'omhaal' ? 1 : 0 },
+  { t: 'Keepen', txt: 'Nu sta jij op doel. <b>Duik</b> naar de kant van de bal.', cue: 'keeper', feed: 'keeper', need: 2, done: 'Wat een keeper!', count: ev => ev.kind === 'save' ? 1 : 0 },
+];
+const TRICKS = [
+  { id: 'schot', ico: '⚽', label: 'Schot', cue: 'shoot' }, { id: 'kop', ico: '🙆', label: 'Kop', cue: 'kop' },
+  { id: 'hak', ico: '👠', label: 'Hak', cue: 'hak' }, { id: 'omhaal', ico: '🤸', label: 'Omhaal', cue: 'omhaal' }, { id: 'keepen', ico: '🧤', label: 'Keepen', cue: 'keeper' },
+];
+
+function startDrill(mode, opt = {}) {
+  G.mode = mode; clearPlayers(); G.timers = []; G.pending = null; G.shot = null; G.finale = null; G.stats = { goals: 0, switches: 0 }; G.saveStreak = 0;
+  const me = { name: 'Jij', short: 'Jij', isHuman: true, src: 'any', look: HUMAN_LOOKS[0], skill: 0.65, tricks: 0.4, keep: 0.6 };
+  const coach = { ...ROSTER[3], short: 'Fatima', skill: 1, tricks: 0, keep: 0.5 };
+  const keeper = { ...ROSTER[0], keep: mode === 'tutorial' ? 0 : 0.35 };
+  [me, coach, keeper].forEach((c, k) => G.players.push(makePlayer(k, c)));
+  G.drill = { mode, li: opt.li || 0, prog: 0, token: 0, hold: false, trick: opt.trick || localStorage.getItem('tienen_trick') || 'schot', score: 0, streak: 0, tries: 0, hits: 0, saves: 0, lessonsDone: 0 };
+  G.lastPlayCfg = { drill: mode };
+  $('hud').classList.remove('hidden'); $('hud').classList.add('drill'); show(null); G.screen = 'play'; G.paused = false;
+  ball.state = 'dead'; ball.scoreklaar = false; ball.held = null; ball.pos.set(0, BALL_R, 5); ball.vel.set(0, 0, 0);
+  $('lesson').classList.toggle('hidden', mode !== 'tutorial'); $('drillbar').classList.toggle('hidden', mode !== 'training');
+  if (mode === 'tutorial') setLesson(G.drill.li); else { buildTricks(); setTrick(G.drill.trick, true); }
+}
+function drillFeedKind() { const d = G.drill; if (d.mode === 'tutorial') return LESSONS[d.li].feed; return d.trick === 'keepen' ? 'keeper' : 'shot'; }
+function placeForFeed() {
+  const want = drillFeedKind() === 'keeper' ? 0 : 2;
+  if (G.keeper !== want || !G._placed) { G.keeper = want; assignHomes(); for (const p of G.players) { p.pos.copy(p.home); p.goal.copy(p.home); } G._placed = true; renderBoard(); }
+}
+function setLesson(i) {
+  const d = G.drill; d.li = i; d.prog = 0; d.hold = false; const L = LESSONS[i];
+  $('lStep').textContent = `${i + 1}/${LESSONS.length}`; $('lTitle').textContent = L.t; $('lText').innerHTML = L.txt;
+  renderLessonCue(); renderDots();
+  G._placed = false; placeForFeed(); G.pending = null; G.shot = null; G.phase = 'dead'; ball.held = null;
+  banner(L.t, '', '#ffd23f', 1.1);
+  scheduleFeed(1.3);
+}
+function renderLessonCue() { const d = G.drill; if (!d || d.mode !== 'tutorial') return; const a = LESSONS[d.li].cue; const t = cueType(); if ($('lCue').dataset.k !== a + t) { $('lCue').innerHTML = cueHTML(a); $('lCue').dataset.k = a + t; } }
+function renderDots() { const d = G.drill, L = LESSONS[d.li]; $('lDots').textContent = Array.from({ length: L.need }, (_, k) => (k < d.prog ? '●' : '○')).join(''); }
+function nextLesson() {
+  const d = G.drill; if (!d) return;
+  if (d.li + 1 >= LESSONS.length) return finishTutorial();
+  setLesson(d.li + 1);
+}
+function finishTutorial() {
+  localStorage.setItem('tienen_tut', '1'); localStorage.setItem('tienen_intro', '1');
+  G.timers = []; G.pending = null; G.phase = 'dead'; G.screen = 'done';
+  $('lesson').classList.add('hidden'); show('tutdone'); SND.play('juich');
+}
+function buildTricks() {
+  const el = $('tricks'); el.innerHTML = '';
+  TRICKS.forEach((t, k) => { const b = document.createElement('button'); b.dataset.t = t.id; b.innerHTML = `${t.ico} ${t.label}${G.lastSrcType === 'kb' ? `<small>${k + 1}</small>` : ''}`; b.onclick = () => { SND.play('click'); setTrick(t.id); }; el.appendChild(b); });
+}
+function setTrick(id, first) {
+  const d = G.drill; if (!d) return; d.trick = id; d.streak = 0; localStorage.setItem('tienen_trick', id);
+  document.querySelectorAll('#tricks button').forEach(b => b.classList.toggle('on', b.dataset.t === id));
+  renderDrillStats();
+  d.token++; G.pending = null; G.shot = null; G.phase = 'dead'; ball.held = null; G.timers = [];
+  G._placed = G._placed && !first; placeForFeed();
+  const t = TRICKS.find(x => x.id === id); banner(t.ico + ' ' + t.label, '', '#ffd23f', 0.9);
+  scheduleFeed(first ? 1.2 : 0.9);
+}
+function renderDrillStats() {
+  const d = G.drill; if (!d || d.mode !== 'training') return;
+  const best = +(localStorage.getItem('tienen_best_' + d.trick) || 0);
+  const t = TRICKS.find(x => x.id === d.trick);
+  $('dStats').innerHTML = `Score <b>${d.score}</b> · Reeks <b>${d.streak}</b> · Beste ${best}<br><span style="font-size:13px;opacity:.85">${t.ico} ${cueShort(t.cue)}</span>`;
+}
+function scheduleFeed(delay) {
+  const d = G.drill; if (!d) return; const tok = ++d.token;
+  later(delay, () => { if (G.drill === d && d.token === tok && !d.hold && G.screen === 'play') drillFeed(); });
+}
+function drillFeed() {
+  const d = G.drill; if (!d || G.screen !== 'play') return;
+  placeForFeed();
+  G.phase = 'throwing'; G.shot = null; G.pending = null; G.juggles = 0; ball.scoreklaar = false;
+  const kind = drillFeedKind();
+  const coach = G.players[1], me = G.players[0];
+  for (const p of G.players) p.goal.copy(p.home);
+  ball.held = coach; ball.state = 'held'; setAnim(coach.char, 'throw', 0.6);
+  const tok = d.token;
+  later(0.55, () => {
+    if (G.drill !== d || d.token !== tok || G.phase !== 'throwing') return;
+    ball.held = null;
+    if (kind === 'keeper') {
+      const c = contactPoint(coach, 0); ball.pos.set(coach.pos.x, 1.1, coach.pos.z); kickBall(coach, c, 0.8);
+      G.phase = 'live'; ball.scoreklaar = true;
+      setPending(coach, 'receive', 0.8, c, { force: { type: 'shot', shot: 'schot' } });
+    } else {
+      const c = contactPoint(me, 0); kickBall(coach, c, 1.35); SND.play('touch', 0.6);
+      G.phase = 'live'; ball.scoreklaar = kind === 'shot';
+      setPending(me, 'receive', 1.35, c, { pass: kind === 'shot' });
+    }
+  });
+}
+function drillEvent(ev) {
+  const d = G.drill; if (!d || d.hold) return;
+  if (d.mode === 'tutorial') {
+    const L = LESSONS[d.li]; const r = L.count(ev, d);
+    if (r === 'reset') { if (d.prog) { d.prog = 0; renderDots(); } return; }
+    if (!r) return;
+    d.prog += r; renderDots(); SND.play('good', 0.6);
+    if (d.prog >= L.need) {
+      d.hold = true; d.lessonsDone++;
+      later(0.5, () => banner('✓ ' + L.done, d.li + 1 < LESSONS.length ? 'Volgende stap…' : '', '#7CFC8A', 1.6));
+      later(2.3, () => { if (G.drill === d) nextLesson(); });
+    }
+    return;
+  }
+  // training
+  const trick = d.trick; const P = { perfect: 3, goed: 2, matig: 1 };
+  let hit = false, pts = 0;
+  if (trick === 'keepen') {
+    if (ev.kind === 'save') { hit = true; pts = ev.catch ? 3 : 2; d.saves++; }
+    else if (ev.kind === 'conceded') d.streak = 0;
+    else return;
+  } else {
+    if (ev.kind === 'action' && ev.type === 'shot') { d.tries++; d.lastQ = ev.q; d.lastShot = ev.shot; if (ev.shot !== trick) popup('kies ' + TRICKS.find(x => x.id === trick).label.toLowerCase() + '!', ball.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#fff', 18, 1.3); return; }
+    if (ev.kind === 'goal') { if (ev.shot === trick) { hit = true; pts = P[ev.q] || 1; } else return; }
+    else if (ev.kind === 'miss' || ev.kind === 'ground' || ev.kind === 'saved') { d.streak = 0; }
+    else return;
+  }
+  if (hit) {
+    d.hits++; d.streak++; d.score += pts;
+    const me = G.players[0]; popup('+' + pts, me.pos.clone().add(new THREE.Vector3(0, 2.4, 0)), '#ffd23f', 30, 1.2);
+    if (d.streak >= 3 && d.streak % 3 === 0) { popup(d.streak + ' op rij! 🔥', me.pos.clone().add(new THREE.Vector3(0, 2.9, 0)), '#ff9f43', 26, 1.5); SND.play('juich', 0.5); }
+    const k = 'tienen_best_' + trick; if (d.streak > +(localStorage.getItem(k) || 0)) localStorage.setItem(k, d.streak);
+  }
+  renderDrillStats();
+}
+function stopDrill() { G.drill = null; G._placed = false; $('lesson').classList.add('hidden'); $('drillbar').classList.add('hidden'); $('hud').classList.remove('drill'); }
+function drillAction() {
+  // welke actie hoort er nu bij (voor de hint bij de bal)?
+  const d = G.drill, pd = G.pending;
+  if (pd && pd.kind === 'keeper') return 'keeper';
+  if (pd && pd.kind === 'finale') return 'shoot';
+  if (d && d.mode === 'tutorial') return LESSONS[d.li].cue;
+  if (d && d.mode === 'training') return TRICKS.find(x => x.id === d.trick).cue;
+  return ball.scoreklaar || (pd && pd.pass) ? 'shoot' : 'pass';
+}
+function maybeFirstRun() {
+  if (AUTO || Q.has('nointro') || localStorage.getItem('tienen_intro')) return false;
+  show('firstrun'); G.screen = 'firstrun'; return true;
+}
+
 // ---------- update-lus ----------
 const clock = { last: realNow() };
 let fpsAcc = 0, fpsN = 0, fps = 60, fpsMin = 999;
@@ -833,7 +1089,7 @@ function keeperView() {
   if (G.screen !== 'play' || G.finale) return false;
   const k = keeperP(); if (!k || !k.isHuman || AUTO) return false;
   if (G.phase === 'switching') return false;
-  if (G.mode === 'alone') return true;
+  if (solo()) return true;
   const a = activePlayer();
   return !(a && a.isHuman && a !== k);
 }
@@ -908,9 +1164,10 @@ function step(dt) {
       if (G.gt >= pd.tPerfect + Math.min(pd.aiDt, 0) - 0.02) { if (pd.kind === 'keeper') G.pending = null; else aiDecide(pd); }
     } else {
       if (pd.buf && (realNow() - pd.buf.real > 0.24 || (ball.pos.y < 0.35 && G.gt > pd.tPerfect))) { const b = pd.buf; pd.buf = null; resolve(pd, { type: 'juggle' }, b.tg); }
-      const late = (pd.kind === 'keeper' ? WIN.keeper : pd.kind === 'finale' ? WIN.finale : WIN.juggle)[2];
+      const late = winFor(pd, null)[2];
       if (!pd.resolved && G.gt > pd.tPerfect + late) {
         pd.resolved = true; pd.quality = 'laat'; pd.action = { type: 'none' };
+        if (pd.kind === 'receive') feedback('laat', 'druk als de ring de cirkel raakt');
         if (pd.kind === 'finale') { feedback('laat'); G.pending = null; finaleShot(pd.who, 'mis'); }
         else if (pd.kind === 'keeper') G.pending = null;
       }
@@ -923,13 +1180,37 @@ function step(dt) {
   }
   if (G.phase === 'shot' && G.shot && !G.shot.done && G.gt - G.shot.t0 > 3.5) {
     G.shot.done = true; G.phase = 'dead';
-    if (inBox(ball.pos)) { const by = G.shot.by; banner('Vangbal!', `${by.name} moet op doel`, '#ffd23f'); ball.held = keeperP(); later(1.6, () => switchKeeper(by)); }
+    if (G.drill) { banner('Mis!', '', '#fff', 1.0); drillEvent({ kind: G.shot.by.isHuman ? 'miss' : 'wide' }); scheduleFeed(1.0); }
+    else if (inBox(ball.pos)) { const by = G.shot.by; banner('Vangbal!', `${by.name} moet op doel`, '#ffd23f'); ball.held = keeperP(); later(1.6, () => switchKeeper(by)); }
     else { banner('Mis!', '', '#fff'); later(1.2, newAttack); }
   }
   physicsStep(dt);
 }
 
 function roundRect(x, y, w, h, r) { fxc.beginPath(); fxc.moveTo(x + r, y); fxc.arcTo(x + w, y, x + w, y + h, r); fxc.arcTo(x + w, y + h, x, y + h, r); fxc.arcTo(x, y + h, x, y, r); fxc.arcTo(x, y, x + w, y, r); fxc.closePath(); }
+function drawCue(pd, act, S) {
+  const txt = cueShort(act);
+  const s = screenOf(ball.pos); if (s.behind) return;
+  const keeper = pd.kind === 'keeper';
+  const edge = screenOf(ball.pos.clone().add(new THREE.Vector3(0, BALL_R, 0))); const R0 = Math.max(Math.max(5, Math.abs(edge.y - s.y)) * 2.4, S * 0.05);
+  let x = s.x, y = keeper ? H * 0.66 : s.y + R0 + clamp(S / 12, 30, 40) / 2 + 18;
+  fxc.font = `800 ${clamp(S / 20, 15, 22)}px system-ui,sans-serif`;
+  const tw = fxc.measureText(txt).width + 26, th = clamp(S / 12, 30, 40);
+  if (!keeper && y > H - 56) { y = s.y; x = s.x + R0 + tw / 2 + 12; if (x > W - tw / 2 - 6) x = s.x - R0 - tw / 2 - 12; }
+  x = clamp(x, tw / 2 + 6, W - tw / 2 - 6); y = clamp(y, 90, H - 56);
+  const pulse = 1 + Math.sin(realNow() * 7) * 0.04;
+  fxc.save(); fxc.translate(x, y); fxc.scale(pulse, pulse);
+  fxc.fillStyle = 'rgba(15,25,40,.82)'; roundRect(-tw / 2, -th / 2, tw, th, th / 2); fxc.fill();
+  fxc.lineWidth = 2; fxc.strokeStyle = '#ffd23f'; fxc.stroke();
+  fxc.fillStyle = '#ffd23f'; fxc.fillText(txt, 0, 1); fxc.restore();
+  // aanraken + schieten: pulserend doelwit op de garage
+  if (act !== 'pass' && act !== 'juggle' && act !== 'receive' && !keeper && ctrlType(pd.who) === 'touch') {
+    const g = screenOf(new THREE.Vector3(G.aim.x * 0.6, 1.0, 0)); if (g.behind) return;
+    const r = clamp(S / 14, 18, 34) * (1 + 0.15 * Math.sin(realNow() * 6));
+    fxc.lineWidth = 3; fxc.strokeStyle = 'rgba(255,210,63,.9)'; fxc.beginPath(); fxc.arc(g.x, g.y, r, 0, Math.PI * 2); fxc.stroke();
+    fxc.font = `${clamp(S / 16, 18, 26)}px system-ui`; fxc.fillText('👆', g.x, g.y + r * 0.2);
+  }
+}
 function drawFX(rdt) {
   fxc.clearRect(0, 0, W, H);
   fxc.textAlign = 'center'; fxc.textBaseline = 'middle';
@@ -958,13 +1239,24 @@ function drawFX(rdt) {
       const win = winFor(pd, pd.kind === 'receive' ? (ball.scoreklaar || pd.pass ? { type: 'shot', shot: 'schot' } : { type: 'pass' }) : null);
       const r = R0 + Math.max(0, left) * S * 0.33;
       const inGood = Math.abs(left) < win[1], inPerf = Math.abs(left) < win[0];
-      fxc.lineWidth = 3; fxc.strokeStyle = 'rgba(255,255,255,.7)'; fxc.beginPath(); fxc.arc(s.x, s.y, R0, 0, Math.PI * 2); fxc.stroke();
+      if (!pd.resolved && G.settings.hints) {
+        // band: groen = goed, goud = perfect (de ring moet hierin zijn als je drukt)
+        const k = S * 0.33;
+        fxc.lineWidth = win[1] * k; fxc.strokeStyle = 'rgba(124,252,138,.28)'; fxc.beginPath(); fxc.arc(s.x, s.y, R0 + win[1] * k / 2, 0, Math.PI * 2); fxc.stroke();
+        fxc.lineWidth = win[0] * k; fxc.strokeStyle = 'rgba(255,210,63,.45)'; fxc.beginPath(); fxc.arc(s.x, s.y, R0 + win[0] * k / 2, 0, Math.PI * 2); fxc.stroke();
+      }
+      fxc.lineWidth = 3; fxc.strokeStyle = 'rgba(255,255,255,.85)'; fxc.beginPath(); fxc.arc(s.x, s.y, R0, 0, Math.PI * 2); fxc.stroke();
+      if (!pd.resolved && inGood) { fxc.font = `900 ${clamp(S / 14, 20, 34)}px system-ui`; fxc.lineWidth = 5; fxc.strokeStyle = 'rgba(0,0,0,.5)'; fxc.fillStyle = inPerf ? '#ffd23f' : '#7CFC8A'; fxc.strokeText('NU!', s.x, s.y - R0 - 18); fxc.fillText('NU!', s.x, s.y - R0 - 18); }
       if (!pd.resolved) {
         fxc.lineWidth = inPerf ? 8 : 5; fxc.strokeStyle = inPerf ? '#ffd23f' : inGood ? '#7CFC8A' : '#ffffff';
         fxc.globalAlpha = clamp(1.4 - left, 0.25, 1); fxc.beginPath(); fxc.arc(s.x, s.y, Math.max(R0, r), 0, Math.PI * 2); fxc.stroke(); fxc.globalAlpha = 1;
         if (pd.buf) { fxc.font = `900 ${clamp(S / 16, 18, 28)}px system-ui`; fxc.fillStyle = '#ffd23f'; fxc.fillText('↑', s.x + R0 + 16, s.y); }
       }
     }
+  }
+  if (pd && pd.who.isHuman && !AUTO && !pd.resolved && G.screen === 'play' && G.settings.hints && pd.tPerfect - G.gt < 1.4) {
+    const act = drillAction();
+    if (G.drill || !knows(act) || (act === 'pass' && !knows('pass'))) drawCue(pd, act, S);
   }
   if (pd && pd.who.isHuman && !AUTO && pd.kind === 'receive' && (ball.scoreklaar || pd.pass) && ctrlType(pd.who) !== 'touch') {
     const s = screenOf(new THREE.Vector3(G.aim.x, 1.0, 0));
@@ -1043,7 +1335,7 @@ function frame() {
   const kbAim = pollKeyboardAim(); const padAim = aim.pads.find(v => v) || 0;
   if (G.pending && G.pending.who.isHuman && G.pending.kind === 'receive') {
     let v = 0; const src = G.pending.who.src;
-    if (G.mode === 'alone') v = kbAim || padAim; else if (src === 'device') v = kbAim; else if (src && src.startsWith('pad')) v = aim.pads[+src.slice(3)];
+    if (solo()) v = kbAim || padAim; else if (src === 'device') v = kbAim; else if (src && src.startsWith('pad')) v = aim.pads[+src.slice(3)];
     if (v) { G.aim.x = clamp(G.aim.x + v * rdt * 2.6, -1.9, 1.9); G.aim.touchSet = false; }
   }
   if (!G.paused) {
@@ -1063,7 +1355,7 @@ function frame() {
   updateCamera(rdt);
   renderer.render(scene, camera);
   drawFX(rdt);
-  updateHint();
+  updateHint(); renderLessonCue();
   $('hintwrap').style.display = G.screen === 'play' ? '' : 'none';
   const tb = $('topbar').offsetHeight; if (tb !== G._tb) { G._tb = tb; $('ready').style.top = `calc(var(--st) + ${tb + 12}px)`; }
 }
@@ -1076,6 +1368,8 @@ window.__tienen = {
     const pd = G.pending;
     return { screen: G.screen, phase: G.phase, keeper: G.keeper, points: G.players.map(p => p.points), names: G.players.map(p => p.name), humans: G.players.map(p => p.isHuman), scoreklaar: ball.scoreklaar,
       pending: pd ? { human: pd.who.isHuman, who: pd.who.i, kind: pd.kind, resolved: pd.resolved, pass: !!pd.pass, inReal: (pd.tPerfect - G.gt) / (SPEED * (G.timeScale || 1)), inGame: pd.tPerfect - G.gt } : null,
+      drill: G.drill ? { mode: G.drill.mode, li: G.drill.li, prog: G.drill.prog, need: G.drill.mode === 'tutorial' ? LESSONS[G.drill.li].need : 0, trick: G.drill.trick, score: G.drill.score, streak: G.drill.streak, hits: G.drill.hits, saves: G.drill.saves, hold: G.drill.hold, cue: drillAction() } : null,
+      switches: G.stats.switches || 0, saveStreak: G.saveStreak, diff: G.settings.diff,
       finale: !!G.finale, finaleIdx: G.finale ? G.finale.idx : -1, goals: G.stats.goals, paused: G.paused, shot: G.shot ? { type: G.shot.type, by: G.shot.by.i, done: G.shot.done, cx: G.shot.cross.x, cy: G.shot.cross.y } : null, keeperX: G.players[G.keeper] ? G.players[G.keeper].pos.x : 0, camRightX: new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).x };
   },
 };
@@ -1088,5 +1382,6 @@ if ('serviceWorker' in navigator && !Q.has('nosw')) {
 
 syncSettingsUI();
 goMenu();
+maybeFirstRun();
 $('loading').classList.add('hidden');
 requestAnimationFrame(frame);

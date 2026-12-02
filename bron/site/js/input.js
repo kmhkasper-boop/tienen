@@ -21,6 +21,7 @@ window.addEventListener('keydown', ev => {
   if (c === 'KeyM') return emit({ src: 'kb', type: 'MUTE' });
   if (c === 'Enter' || c === 'NumpadEnter') return emit({ src: 'kb', type: 'OK' });
   if (c === 'Backspace') return emit({ src: 'kb', type: 'BACK' });
+  if (/^Digit[1-5]$/.test(c)) emit({ src: 'kb', type: 'DIGIT', n: +c.slice(5) });
   const nav = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] }[c];
   if (nav) emit({ src: 'kb', type: 'NAV', dx: nav[0], dy: nav[1] });
   if (c === 'Space') emit({ src: 'kb', type: 'OKSPACE' });
@@ -58,8 +59,8 @@ function onUp(ev) {
   }
   const t = s.t0 + Math.min(dur, 0.08);
   emit({ src: 'touch', type: 'POINTER', x: x1, y: y1 });
-  if (dist < 5 * unit && len < 8 * unit && dur < 0.45) return emit({ src: 'touch', type: 'TAP', x: s.x0, y: s.y0, t: s.t0 });
-  if (Math.abs(turn) > 4.4 && len > 25 * unit) return emit({ src: 'touch', type: 'CIRCLE', t });
+  if (dist < 6 * unit && len < 10 * unit && dur < 0.5) return emit({ src: 'touch', type: 'TAP', x: s.x0, y: s.y0, t: s.t0 });
+  if (Math.abs(turn) > 3.8 && len > 20 * unit) return emit({ src: 'touch', type: 'CIRCLE', t });
   const upAmt = s.y0 - minY;
   if (upAmt > 9 * unit && (y1 - minY) > 9 * unit && (y1 - minY) > 0.6 * upAmt) return emit({ src: 'touch', type: 'CIRCLE', t, updown: true });
   if (dist < 5 * unit) return emit({ src: 'touch', type: 'TAP', x: s.x0, y: s.y0, t: s.t0 });

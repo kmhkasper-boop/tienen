@@ -1,5 +1,5 @@
 // Simuleert 2 Joy-Cons via een nagemaakte navigator.getGamepads
-const { chromium } = require('playwright'); const { playUntilEnd } = require('./bot');
+const { chromium } = require('playwright'); const { playUntilEnd, playDrill } = require('./bot');
 const URL = process.env.URL || 'http://localhost:8931/';
 (async () => {
   const br = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -16,6 +16,22 @@ const URL = process.env.URL || 'http://localhost:8931/';
   await p.goto(URL + '?nosw&pts=' + (process.env.PTS || 5), { waitUntil: 'load' }); await p.waitForTimeout(1500);
   const btn = (pi, b) => p.evaluate(([pi, b]) => __press(pi, b), [pi, b]);
   const ax = (pi, a, v) => p.evaluate(([pi, a, v]) => __axis(pi, a, v), [pi, a, v]);
+  // eerste keer: 'Leer het me' met A, hele les met controller
+  console.log('firstrun', await p.evaluate(() => __tienen.G.screen));
+  await btn(0, 1); await p.waitForTimeout(900);
+  const MAPD = { pass: [4], juggle: [0], schot: [1], kop: [3], hak: [2], omhaal: [0, 2], catch: [1], up: [0] };
+  let gsnap = 0;
+  const pressD = async (act) => {
+    if (act === 'left' || act === 'right') await ax(0, 0, act === 'left' ? -1 : 1);
+    else for (const [k, b] of MAPD[act].entries()) { if (k) await p.waitForTimeout(70); await btn(0, b); }
+    if (!gsnap && act === 'pass') { gsnap = 1; await p.screenshot({ path: 'shots/g_tutorial_pass.png' }); }
+  };
+  const tut = await playDrill(p, { press: pressD, until: i => i.screen === 'done', maxMs: 300000 });
+  console.log('PAD TUTORIAL', JSON.stringify({ ok: tut.ok, ms: tut.ms, seen: tut.seen }));
+  await p.waitForTimeout(800);
+  // eindscherm: kruis omlaag 2x naar 'Menu', A
+  await btn(0, 13); await p.waitForTimeout(250); await btn(0, 13); await p.waitForTimeout(250); await btn(0, 1); await p.waitForTimeout(1500);
+  console.log('after tutdone', await p.evaluate(() => __tienen.G.screen));
   // menu: kruis omlaag (naar Samen) en A
   await btn(0, 13); await p.waitForTimeout(300); await btn(0, 1); await p.waitForTimeout(1200);
   const scr = await p.evaluate(() => __tienen.G.screen); console.log('screen after menu', scr);

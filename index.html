@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=20261202-155136">
+<link rel="stylesheet" href="style.css?v=20261202-175809">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -33,6 +33,17 @@
     <button id="btnGuide" class="mini">bediening</button>
   </div>
   <div id="guide" class="hidden"></div>
+  <div id="lesson" class="hidden">
+    <div class="lhead"><span id="lStep"></span><span id="lTitle"></span></div>
+    <div id="lText"></div>
+    <div id="lCue"></div>
+    <div id="lDots"></div>
+    <div class="lbtns"><button class="mini" id="btnLSkip">overslaan ›</button><button class="mini" id="btnLStop">stoppen ✕</button></div>
+  </div>
+  <div id="drillbar" class="hidden">
+    <div id="tricks"></div>
+    <div id="dStats"></div>
+  </div>
 </div>
 
 <div id="menu" class="screen">
@@ -41,11 +52,19 @@
     <div class="bigbtns">
       <button class="btn big" id="btnAlone"><span class="ico">⚽</span>Alleen</button>
       <button class="btn big alt" id="btnTogether"><span class="ico">🎮</span>Samen</button>
+      <div class="row2">
+        <button class="btn mid learn" id="btnLearn">🎓 Leren</button>
+        <button class="btn mid train" id="btnTrain">🎯 Trainen</button>
+      </div>
     </div>
     <button class="mini" id="btnMore">meer ▾</button>
     <div id="more" class="hidden">
       <div class="row"><span>Spelers</span>
         <button class="btn seg" data-pc="3">3</button><button class="btn seg" data-pc="4">4</button></div>
+      <div class="row"><span>Niveau</span>
+        <button class="btn seg" data-df="makkelijk">makkelijk</button><button class="btn seg" data-df="normaal">normaal</button><button class="btn seg" data-df="moeilijk">moeilijk</button></div>
+      <div class="row"><span>Hulp in beeld</span>
+        <button class="btn seg" data-hl="1">aan</button><button class="btn seg" data-hl="0">uit</button></div>
       <div class="row"><span>Eerste keeper</span>
         <button class="btn seg" data-fk="random">loting</button><button class="btn seg" data-fk="bod">bod</button></div>
       <div class="row"><button class="btn small" id="btnRules">Spelregels</button><button class="btn small" id="btnControls">Bediening</button></div>
@@ -76,6 +95,29 @@
       <button class="btn big" id="bodMin">−</button>
       <button class="btn big" id="bodOk">Bied</button>
       <button class="btn big" id="bodPlus">+</button>
+    </div>
+  </div>
+</div>
+
+<div id="firstrun" class="screen dim hidden">
+  <div class="menuInner">
+    <h2>Nieuw hier?</h2>
+    <p class="sub">Leer in een paar korte stappen hoe het werkt</p>
+    <div class="bigbtns">
+      <button class="btn big learn" id="btnFirstLearn">🎓 Leer het me</button>
+      <button class="btn small" id="btnFirstSkip">Overslaan</button>
+    </div>
+  </div>
+</div>
+
+<div id="tutdone" class="screen dim hidden">
+  <div class="menuInner">
+    <h2>Je kunt het! 🎉</h2>
+    <p class="sub">Alle stappen gehaald</p>
+    <div class="bigbtns">
+      <button class="btn big" id="btnTdPlay">⚽ Spelen</button>
+      <button class="btn big train" id="btnTdTrain">🎯 Trainen</button>
+      <button class="btn small" id="btnTdMenu">Menu</button>
     </div>
   </div>
 </div>
@@ -111,6 +153,6 @@
 
 <div id="rotate" class="hidden"></div>
 <div id="loading">Laden…</div>
-<script type="module" src="js/main.js?v=20261202-155136"></script>
+<script type="module" src="js/main.js?v=20261202-175809"></script>
 </body>
 </html>

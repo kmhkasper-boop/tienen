@@ -28,4 +28,33 @@ async function playUntilEnd(p, opts) {
   }
   return { ok: false, info: await p.evaluate(() => __tienen.info()), seen, screens };
 }
-module.exports = { playUntilEnd };
+function keeperAct(info) {
+  const dx = info.shot ? info.shot.cx - info.keeperX : 0; const sx = Math.sign(info.camRightX) || 1;
+  return Math.abs(dx) > 0.55 ? (Math.sign(dx) === -sx ? 'left' : 'right') : (info.shot && info.shot.cy > 1.3 ? 'up' : 'catch');
+}
+// speelt leren/trainen: kiest de actie die de les of truc vraagt; stopt als until(info) waar is
+async function playDrill(p, opts) {
+  const { press, until, maxMs = 240000, log = () => {}, onStep } = opts;
+  const t0 = Date.now(); let lastKey = null; const seen = {}; let lastLi = -1;
+  const MAP = { receive: 'juggle', juggle: 'juggle', pass: 'pass', shoot: 'schot', kop: 'kop', hak: 'hak', omhaal: 'omhaal' };
+  while (Date.now() - t0 < maxMs) {
+    const info = await p.evaluate(() => __tienen.info());
+    if (until(info)) return { ok: true, info, seen, ms: Date.now() - t0 };
+    if (info.drill && info.drill.li !== lastLi) { lastLi = info.drill.li; if (onStep) await onStep(info); }
+    const pd = info.pending;
+    if (pd && pd.human && !pd.resolved) {
+      const key = pd.kind + ':' + Math.round((pd.inGame + Date.now() / 1000) * 10);
+      if (pd.inReal <= 0.03 && lastKey !== key) {
+        lastKey = key;
+        let act = pd.kind === 'keeper' ? keeperAct(info) : (MAP[info.drill ? info.drill.cue : 'juggle'] || 'juggle');
+        if (act === 'schot' && !info.scoreklaar && !pd.pass) act = 'pass';
+        seen[act] = (seen[act] || 0) + 1;
+        await press(act, pd, info);
+        log(act);
+      }
+    }
+    await p.waitForTimeout(8);
+  }
+  return { ok: false, info: await p.evaluate(() => __tienen.info()), seen };
+}
+module.exports = { playUntilEnd, playDrill, keeperAct };

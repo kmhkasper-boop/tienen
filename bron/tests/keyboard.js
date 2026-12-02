@@ -5,7 +5,7 @@ const URL = process.env.URL || 'http://localhost:8931/';
   const ctx = await br.newContext({ viewport: { width: 1280, height: 720 } });
   const p = await ctx.newPage(); const errs = [];
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PE ' + e.message));
-  await p.goto(URL + '?nosw&fk=me&pts=' + (process.env.PTS || 4), { waitUntil: 'load' }); await p.waitForTimeout(1500);
+  await p.goto(URL + '?nosw&nointro&fk=me&pts=' + (process.env.PTS || 4), { waitUntil: 'load' }); await p.waitForTimeout(1500);
   // alleen toetsenbord: Enter op 'Alleen' (focus staat erop)
   await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('Enter');
   await p.waitForTimeout(500);

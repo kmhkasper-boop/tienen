@@ -8,7 +8,7 @@ const ORI = process.env.ORI || 'portrait'; const ENGINE = process.env.ENGINE || 
   const ctx = await br.newContext(ENGINE === 'webkit' ? dev : { ...devices['Pixel 7'], ...(ORI === 'landscape' ? { viewport: { width: 915, height: 412 } } : {}) });
   const p = await ctx.newPage(); const errs = [];
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PE ' + e.message));
-  await p.goto(URL + '?nosw&pts=' + (process.env.PTS || 3), { waitUntil: 'load' }); await p.waitForTimeout(2000);
+  await p.goto(URL + '?nosw&nointro&pts=' + (process.env.PTS || 3), { waitUntil: 'load' }); await p.waitForTimeout(2000);
   const tag = ENGINE + '_' + ORI;
   await p.screenshot({ path: `shots/t_${tag}_menu.png` });
   await p.tap('#btnAlone'); await p.waitForTimeout(600);
