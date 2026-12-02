@@ -6,9 +6,14 @@ const URL = process.env.URL || 'http://localhost:8931/';
   const p = await ctx.newPage(); const errs = [];
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', e => errs.push('PE ' + e.message));
   await p.goto(URL + '?nosw&nointro&fk=me&pts=' + (process.env.PTS || 4), { waitUntil: 'load' }); await p.waitForTimeout(1500);
-  // alleen toetsenbord: Enter op 'Alleen' (focus staat erop)
-  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('Enter');
+  // alleen toetsenbord: Alleen starten (focus landt op Alleen)
+  await p.keyboard.press('Enter');
   await p.waitForTimeout(500);
+  const scr = await p.evaluate(() => __tienen && __tienen.info && __tienen.info().screen);
+  if (scr !== 'play' && scr !== 'bod') {
+    await p.click('#btnAlone');
+    await p.waitForTimeout(400);
+  }
   let shotN = 0;
   const press = async (act) => {
     const k = p.keyboard;

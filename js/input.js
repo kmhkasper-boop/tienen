@@ -11,7 +11,7 @@ const held = new Set();
 // ---------- toetsenbord ----------
 const KEYMAP = {
   ArrowUp: 'UP', KeyW: 'UP', ArrowDown: 'DOWN', KeyS: 'DOWN', ArrowLeft: 'LEFT', KeyA: 'LEFT', ArrowRight: 'RIGHT', KeyD: 'RIGHT',
-  Space: 'TAP', KeyJ: 'PASS', KeyK: 'KOP', KeyH: 'HAK', KeyO: 'OMHAAL_KEYHINT',
+  Space: 'TAP', KeyJ: 'PASS', KeyK: 'KOP', KeyH: 'HAK', KeyE: 'SPEC', KeyO: 'OMHAAL_KEYHINT',
 };
 window.addEventListener('keydown', ev => {
   if (ev.repeat) { if (ev.code.startsWith('Arrow') || ev.code === 'Space') ev.preventDefault(); return; }
@@ -21,7 +21,7 @@ window.addEventListener('keydown', ev => {
   if (c === 'KeyM') return emit({ src: 'kb', type: 'MUTE' });
   if (c === 'Enter' || c === 'NumpadEnter') return emit({ src: 'kb', type: 'OK' });
   if (c === 'Backspace') return emit({ src: 'kb', type: 'BACK' });
-  if (/^Digit[1-5]$/.test(c)) emit({ src: 'kb', type: 'DIGIT', n: +c.slice(5) });
+  if (/^Digit[1-7]$/.test(c)) emit({ src: 'kb', type: 'DIGIT', n: +c.slice(5) });
   const nav = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] }[c];
   if (nav) emit({ src: 'kb', type: 'NAV', dx: nav[0], dy: nav[1] });
   if (c === 'Space') emit({ src: 'kb', type: 'OKSPACE' });
@@ -35,6 +35,11 @@ export function pollKeyboardAim() {
   const l = held.has('ArrowLeft') || held.has('KeyA'), r = held.has('ArrowRight') || held.has('KeyD');
   return (r ? 1 : 0) - (l ? 1 : 0);
 }
+export function pollKeyboardMove() {
+  const l = held.has('ArrowLeft') || held.has('KeyA'), r = held.has('ArrowRight') || held.has('KeyD');
+  const u = held.has('ArrowUp') || held.has('KeyW'), d = held.has('ArrowDown') || held.has('KeyS');
+  return { x: (r ? 1 : 0) - (l ? 1 : 0), z: (d ? 1 : 0) - (u ? 1 : 0) };
+}
 
 // ---------- aanraken ----------
 let gestureEl = null, touchEnabled = true;
@@ -44,7 +49,7 @@ const strokes = new Map();
 function onDown(ev) {
   if (!touchEnabled || ev.target !== gestureEl) return;
   ev.preventDefault();
-  strokes.set(ev.pointerId, { t0: now(), pts: [[ev.clientX, ev.clientY]], x0: ev.clientX, y0: ev.clientY });
+  strokes.set(ev.pointerId, { t0: now(), pts: [[ev.clientX, ev.clientY]], x0: ev.clientX, y0: ev.clientY, multi: strokes.size >= 1 });
 }
 function onMove(ev) { const s = strokes.get(ev.pointerId); if (s) { s.pts.push([ev.clientX, ev.clientY]); ev.preventDefault(); } }
 function onUp(ev) {
@@ -59,6 +64,9 @@ function onUp(ev) {
   }
   const t = s.t0 + Math.min(dur, 0.08);
   emit({ src: 'touch', type: 'POINTER', x: x1, y: y1 });
+  if (strokes.size >= 1 || s.multi) { // andere vinger nog binnen of was een tweevinger
+    return emit({ src: 'touch', type: 'SPEC', x: s.x0, y: s.y0, t: s.t0 });
+  }
   if (dist < 6 * unit && len < 10 * unit && dur < 0.5) return emit({ src: 'touch', type: 'TAP', x: s.x0, y: s.y0, t: s.t0 });
   if (Math.abs(turn) > 3.8 && len > 20 * unit) return emit({ src: 'touch', type: 'CIRCLE', t });
   const upAmt = s.y0 - minY;
@@ -109,6 +117,7 @@ export function pollPads() {
     if (pressed(5) || pressed(7)) emit({ src, type: 'PASS', dir: 1 });
     if (pressed(9)) emit({ src, type: 'START' });
     if (pressed(8)) emit({ src, type: 'BACK' });
+    if (pressed(10) || pressed(11)) emit({ src, type: 'SPEC' });
     // stick-/kruisflick
     const fx = Math.abs(ax) > 0.6 ? Math.sign(ax) : 0, fy = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0;
     const pfx = Math.abs(prev.ax) > 0.6 ? Math.sign(prev.ax) : 0, pfy = Math.abs(prev.ay) > 0.6 ? Math.sign(prev.ay) : 0;

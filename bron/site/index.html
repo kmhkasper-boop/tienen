@@ -7,11 +7,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tienen">
-<meta name="theme-color" content="#1d2b3a">
+<meta name="theme-color" content="#1E2A44">
 <title>Tienen</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="fonts/fonts.css?v=__V__">
 <link rel="stylesheet" href="style.css?v=__V__">
 </head>
 <body>
@@ -44,14 +45,27 @@
     <div id="tricks"></div>
     <div id="dStats"></div>
   </div>
+  <div id="confwrap" class="hidden"><span>Vertrouwen</span><div id="confbar"><i id="conffill"></i></div></div>
+  <div id="duelui" class="hidden">
+    <div id="duelRole"></div>
+    <div id="duelPrompt"></div>
+    <div id="duelHint"></div>
+  </div>
+  <div id="pscore" class="hidden"><span id="psL">0</span><small>partijtje</small><span id="psR">0</span></div>
 </div>
 
 <div id="menu" class="screen">
   <div class="menuInner">
     <h1 id="title"><span class="t1">TIENEN</span><span class="t2">straatvoetbal</span></h1>
+    <button class="pcard" id="btnPick" type="button">
+      <img id="pcardImg" alt="">
+      <div class="pcardTxt"><b id="pcardName">Milan</b><span id="pcardQuirk"></span><span id="pcardLv"></span></div>
+      <span class="pcardGo">wissel</span>
+    </button>
     <div class="bigbtns">
       <button class="btn big" id="btnAlone"><span class="ico">⚽</span>Alleen</button>
       <button class="btn big alt" id="btnTogether"><span class="ico">🎮</span>Samen</button>
+      <button class="btn big partij locked" id="btnPartij"><span class="ico">🆚</span>Partijtje</button>
       <div class="row2">
         <button class="btn mid learn" id="btnLearn">🎓 Leren</button>
         <button class="btn mid train" id="btnTrain">🎯 Trainen</button>
@@ -61,13 +75,19 @@
     <div id="more" class="hidden">
       <div class="row"><span>Spelers</span>
         <button class="btn seg" data-pc="3">3</button><button class="btn seg" data-pc="4">4</button></div>
+      <div class="row"><span>Potje</span>
+        <button class="btn seg" data-pts="5">kort · 5</button><button class="btn seg" data-pts="10">10</button></div>
       <div class="row"><span>Niveau</span>
         <button class="btn seg" data-df="makkelijk">makkelijk</button><button class="btn seg" data-df="normaal">normaal</button><button class="btn seg" data-df="moeilijk">moeilijk</button></div>
       <div class="row"><span>Hulp in beeld</span>
         <button class="btn seg" data-hl="1">aan</button><button class="btn seg" data-hl="0">uit</button></div>
       <div class="row"><span>Eerste keeper</span>
         <button class="btn seg" data-fk="random">loting</button><button class="btn seg" data-fk="bod">bod</button></div>
+      <div class="row"><span>Beeld</span>
+        <button class="btn seg" data-ql="mooi">mooi</button><button class="btn seg" data-ql="snel">snel</button></div>
       <div class="row"><button class="btn small" id="btnRules">Spelregels</button><button class="btn small" id="btnControls">Bediening</button></div>
+      <div class="row testrow hidden" id="testRow"><span>Tester</span>
+        <button class="btn seg" id="btnUnlock">alles vrij</button></div>
       <div class="ver" id="ver"></div>
     </div>
   </div>
@@ -140,6 +160,32 @@
     <div class="bigbtns">
       <button class="btn big" id="btnAgain">Nog een potje</button>
       <button class="btn small" id="btnResMenu">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="pick" class="screen dim hidden">
+  <div class="menuInner wide">
+    <h2>Wie speelt er?</h2>
+    <p class="sub">Kids uit de buurt. Train ze, speel truckjes vrij.</p>
+    <div id="pickGrid"></div>
+    <p class="sub" id="pickDetail"></p>
+    <div class="bigbtns">
+      <button class="btn big" id="btnPickOk">Kies</button>
+      <button class="mini" id="btnPickBack">terug</button>
+    </div>
+  </div>
+</div>
+
+<div id="partijsetup" class="screen dim hidden">
+  <div class="menuInner">
+    <h2>Partijtje</h2>
+    <p class="sub">Bal afpakken en bal houden</p>
+    <div class="row"><span>Teams</span>
+      <button class="btn seg on" data-pn="3">3v3</button><button class="btn seg" data-pn="4">4v4</button></div>
+    <div class="bigbtns">
+      <button class="btn big" id="btnPartijGo">Kick-off</button>
+      <button class="mini" id="btnPartijBack">terug</button>
     </div>
   </div>
 </div>

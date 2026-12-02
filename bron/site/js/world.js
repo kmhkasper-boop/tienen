@@ -34,10 +34,10 @@ const texAsphalt = () => canvasTex(512, 512, (g, w, h) => {
   for (let i = 0; i < 4; i++) { g.beginPath(); let x = rnd(0, w), y = rnd(0, h); g.moveTo(x, y); for (let j = 0; j < 6; j++) { x += rnd(-30, 30); y += rnd(-30, 30); g.lineTo(x, y); } g.stroke(); }
 });
 const texGarage = () => canvasTex(256, 180, (g, w, h) => {
-  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#e9eef2'); gr.addColorStop(1, '#c7d0d8');
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#4AA89F'); gr.addColorStop(1, '#2E8F86');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 8; i++) { const y = i * h / 8; g.fillStyle = 'rgba(0,0,0,.13)'; g.fillRect(0, y, w, 3); g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(0, y + 3, w, 2); }
-  g.fillStyle = '#7f8b96'; g.fillRect(w / 2 - 18, h * 0.62, 36, 7);
+  for (let i = 0; i < 8; i++) { const y = i * h / 8; g.fillStyle = 'rgba(30,42,68,.22)'; g.fillRect(0, y, w, 3); g.fillStyle = 'rgba(255,241,214,.28)'; g.fillRect(0, y + 3, w, 2); }
+  g.fillStyle = '#1E2A44'; g.fillRect(w / 2 - 18, h * 0.62, 36, 7);
 });
 const texBall = () => canvasTex(256, 128, (g, w, h) => {
   g.fillStyle = '#fafafa'; g.fillRect(0, 0, w, h);
@@ -132,8 +132,10 @@ function makeTree() {
 export function buildWorld(scene, quality) {
   scene.background = new THREE.Color('#9fd3f2');
   scene.fog = new THREE.Fog('#bfe3f6', 30, 75);
-  const hemi = new THREE.HemisphereLight('#e8f4ff', '#6b6150', 1.15); scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff4dc', 1.9); sun.position.set(-8, 16, 14);
+  const hemi = new THREE.HemisphereLight('#f3f7ff', '#7a6a55', 1.05); scene.add(hemi);
+  const sun = new THREE.DirectionalLight('#fff1d0', 1.85); sun.position.set(-8, 16, 14);
+  const fill = new THREE.DirectionalLight('#b9d7ff', 0.35); fill.position.set(10, 6, -4); scene.add(fill);
+  const rim = new THREE.DirectionalLight('#ffe0b0', 0.22); rim.position.set(0, 4, 18); scene.add(rim);
   if (quality.shadows) {
     sun.castShadow = true; sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
     const sc = sun.shadow.camera; sc.left = -14; sc.right = 14; sc.top = 20; sc.bottom = -6; sc.near = 1; sc.far = 50;
@@ -169,7 +171,7 @@ export function buildWorld(scene, quality) {
 
   // het huis met de garage (doel)
   const goalHouse = new THREE.Group(); scene.add(goalHouse);
-  const bt = texBrick('#8f4632'); bt.repeat.set(5, 2.5);
+  const bt = texBrick('#A8412F'); bt.repeat.set(5, 2.5);
   const brickM = new THREE.MeshLambertMaterial({ map: bt });
   const wallL = box(8.5, 6, 6, brickM, -1.5 - 4.25, 3, -3, goalHouse); wallL.receiveShadow = true;
   const wallR = box(8.5, 6, 6, brickM, 1.5 + 4.25, 3, -3, goalHouse); wallR.receiveShadow = true;
@@ -246,7 +248,24 @@ export function buildWorld(scene, quality) {
     cg.position.set(rnd(-30, 30), rnd(16, 24), rnd(-30, 10)); scene.add(cg);
   }
 
-  return { neighbour: { group: nb, arm: nbArm, head: nbHead, body: nbBody }, door, sun };
+  // tweede doel (partijtje): pionnen + trui-paaltjes aan het eind van het veld
+  const away = new THREE.Group(); away.position.set(0, 0, FIELD.zMax + 0.05); away.visible = false;
+  const coneM = mat('#ff6b00'), coneW = mat('#ffffff'), postM = mat('#2a9d8f'), barM = mat('#e9c46a');
+  function cone(x, z) {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 8), coneM); c.position.set(x, 0.25, z); c.castShadow = true; away.add(c);
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 6, 10), coneW); r.rotation.x = Math.PI / 2; r.position.set(x, 0.18, z); away.add(r);
+  }
+  cone(-FIELD.goalHalfW, 0.15); cone(FIELD.goalHalfW, 0.15);
+  const postH = FIELD.goalH;
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, postH, 8), postM); p.position.set(s * FIELD.goalHalfW, postH / 2, 0); p.castShadow = true; away.add(p);
+  }
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, FIELD.goalHalfW * 2 + 0.1, 8), barM); bar.rotation.z = Math.PI / 2; bar.position.set(0, postH, 0); away.add(bar);
+  // 'truien' over de paaltjes
+  for (const s of [-1, 1]) box(0.28, 0.35, 0.12, mat(s < 0 ? '#3a86ff' : '#e63946'), s * FIELD.goalHalfW, 0.55, 0.02, away);
+  scene.add(away);
+
+  return { neighbour: { group: nb, arm: nbArm, head: nbHead, body: nbBody }, door, sun, awayGoal: away };
 }
 
 export function makeBall() {
@@ -318,22 +337,92 @@ export function makeCharacter(look) {
   const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 4, 10, Math.PI), mat('#7a2b2b')); mouth.position.set(0, -0.07, 0.15); mouth.rotation.z = Math.PI; head.add(mouth);
   // haar & accessoires
   const hs = L.hairStyle;
-  if (hs === 'short' || hs === 'ponytail' || hs === 'bun' || hs === 'curly') {
+  if (hs === 'short' || hs === 'ponytail' || hs === 'bun' || hs === 'curly' || hs === 'bunches' || hs === 'braid' || hs === 'bob') {
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.178, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hairM); cap.rotation.x = -0.25; cap.position.y = 0.01; head.add(cap);
     const back = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairM); back.rotation.x = -1.2; head.add(back);
+  }
+  if (hs === 'braid') {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.42, 7), hairM);
+    br.position.set(0.12, -0.12, -0.08); br.rotation.z = -0.55; br.rotation.x = 0.35; head.add(br);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), hairM); tip.position.set(0.2, -0.3, -0.02); head.add(tip);
+  }
+  if (hs === 'bob') {
+    for (const s of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 7), hairM);
+      side.scale.set(0.7, 1.15, 0.85); side.position.set(s * 0.13, -0.02, 0.02); head.add(side);
+    }
+    const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.06), hairM); fringe.position.set(0, 0.08, 0.14); head.add(fringe);
   }
   if (hs === 'curly') for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; const c = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), hairM); c.position.set(Math.cos(a) * 0.15, 0.1 + Math.sin(i) * 0.03, Math.sin(a) * 0.15 - 0.02); head.add(c); }
   if (hs === 'ponytail') { const p = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 7), hairM); p.position.set(0, 0.02, -0.22); p.rotation.x = 2.5; head.add(p); }
   if (hs === 'bun') { const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), hairM); b.position.set(0, 0.16, -0.09); head.add(b); }
+  if (hs === 'bunches') {
+    for (const s of [-1, 1]) {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 7), hairM); bun.position.set(s * 0.16, 0.1, -0.02); head.add(bun);
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.01, 5, 8), mat(L.capColor || '#ff006e')); tie.position.set(s * 0.155, 0.06, 0); head.add(tie);
+    }
+  }
   if (hs === 'bald') { for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), hairM); t.position.set(s * 0.15, 0.02, -0.04); head.add(t); } }
   for (const e of L.extra) {
     if (e === 'moustache') { const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.04), hairM); m.position.set(0, -0.045, 0.172); head.add(m); for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.SphereGeometry(0.025, 5, 4), hairM); t.position.set(s * 0.085, -0.055, 0.165); head.add(t); } }
     if (e === 'glasses') { const gm = mat('#222'); for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 4, 12), gm); r.position.set(s * 0.06, 0.03, 0.18); head.add(r); } const br = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.008, 0.008), gm); br.position.set(0, 0.035, 0.185); head.add(br); }
     if (e === 'capBack' || e === 'cap') { const cm = mat(L.capColor || '#c0392b'); const c = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), cm); c.position.y = 0.03; head.add(c); const v = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.14), cm); v.position.set(0, 0.06, e === 'cap' ? 0.2 : -0.2); head.add(v); }
-    if (e === 'beanie') { const c = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(L.capColor || '#e9c46a')); c.position.y = 0.02; head.add(c); const p = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), mat('#fff')); p.position.y = 0.21; head.add(p); }
+    if (e === 'beanie') { const c = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(L.capColor || '#e9c46a')); c.position.y = 0.02; head.add(c); if (L.pom !== false) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), mat('#fff')); p.position.y = 0.21; head.add(p); } }
     if (e === 'headband') { const hb = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.022, 5, 18), mat(L.capColor || '#ffffff')); hb.rotation.x = Math.PI / 2 - 0.2; hb.position.y = 0.07; head.add(hb); }
     if (e === 'beard') { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), hairM); b.position.set(0, -0.04, 0.05); head.add(b); }
     if (e === 'scarf') { const sc = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.05, 6, 14), mat(L.capColor || '#e63946')); sc.rotation.x = Math.PI / 2; sc.position.y = 0.58; torso.add(sc); }
+    if (e === 'hoodie') {
+      const hm = mat(L.hoodie || L.shirt);
+      const hoodBody = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.62, 10), hm); hoodBody.position.y = 0.28; torso.add(hoodBody);
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hm);
+      hood.position.set(0, 0.22, -0.05); head.add(hood);
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.08), hm); pouch.position.set(0, 0.12, 0.2); torso.add(pouch);
+    }
+    if (e === 'helmet') {
+      const hm = mat(L.capColor || '#ff006e');
+      const hel = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hm);
+      hel.position.y = 0.02; head.add(hel);
+      const vis = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.08), hm); vis.position.set(0, 0.05, 0.16); head.add(vis);
+    }
+    if (e === 'backpack') {
+      const pm = mat(L.pack || L.capColor || '#023047');
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.18), pm); bp.position.set(0, 0.32, -0.30); torso.add(bp);
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.05), mat('#F2B64A')); st.position.set(0, 0.16, -0.30); torso.add(st);
+      const patch = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), mat('#E8772E')); patch.position.set(0.07, 0.38, -0.40); torso.add(patch);
+    }
+    if (e === 'hijab') {
+      const hm = mat(L.capColor || '#2E8F86');
+      const wrapH = new THREE.Mesh(new THREE.SphereGeometry(0.195, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.72), hm);
+      wrapH.position.y = 0.01; head.add(wrapH);
+      const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.28, 10, 1, true), hm);
+      drape.position.set(0, -0.12, -0.06); head.add(drape);
+    }
+    if (e === 'blazer') {
+      const bm = mat(L.blazer || '#1E2A44');
+      const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.58, 10), bm); jacket.position.y = 0.28; torso.add(jacket);
+      for (const sx of [-0.07, 0.07]) {
+        const btn = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), mat('#F2B64A')); btn.position.set(sx, 0.22, 0.22); torso.add(btn);
+      }
+    }
+    if (e === 'wrap') {
+      const wm = mat(L.wrap || L.capColor || '#e0b1cb');
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.22, 0.35, 10, 1, true), wm); w.position.y = 0.38; torso.add(w);
+    }
+    if (e === 'shades') {
+      const gm = mat(L.capColor || '#d4af37');
+      // zonnebril omhoog in het haar
+      for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 4, 10), mat('#1a1a1a')); r.position.set(s * 0.055, 0.14, 0.08); r.rotation.x = -0.8; head.add(r); }
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.01, 0.01), gm); br.position.set(0, 0.15, 0.08); head.add(br);
+    }
+    if (e === 'mittens') { /* handschoenen via L.gloves */ }
+    if (e === 'oversized') { chest.scale.set(1.28, 1.15, 1.22); chest.position.y = 0.26; }
+    if (e === 'laces') {
+      const lm = mat(L.laces || '#80ed99');
+      for (const leg of legs) {
+        const lace = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, 0.02), lm);
+        lace.position.set(0, -0.48, 0.1); lace.rotation.x = 0.5; leg.knee.add(lace);
+      }
+    }
   }
   const c = { root, body, hips, torso, head, neck, legs, arms, look: L, anim: 'idle', at: 0, ad: 1, phase: Math.random() * 6, run: 0, extra: {} };
   return c;
