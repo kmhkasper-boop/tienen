@@ -1,4 +1,4 @@
-const V = '20261202-175809';
+const V = '20261202-180531';
 const CACHE = 'tienen-' + V;
 const ASSETS = ['./', 'index.html', 'style.css?v=' + V, 'js/main.js?v=' + V, 'js/world.js', 'js/audio.js', 'js/input.js', 'vendor/three.module.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png',

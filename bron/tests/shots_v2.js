@@ -17,10 +17,30 @@ const SECT = (process.env.SECT || 'menu,hint,keeper,les').split(',');
   if (SECT.includes('menu')) { p = await mk(false, ''); await p.tap('#btnMore'); await p.waitForTimeout(300); await p.screenshot({ path: 'shots/v2_menu_meer.png' }); await p.context().close(); }
   if (SECT.includes('hint')) {
     p = await mk(false, ''); await p.tap('#btnAlone');
-    i = await waitPend(p, humanRecv); if (i) { await freeze(p, true); console.log('STATE', JSON.stringify(await p.evaluate(() => ({ pass: __tienen.G.pending && __tienen.G.pending.pass, sk: __tienen.ball.scoreklaar, ready: document.getElementById('ready').textContent, info: __tienen.info().pending })))); await p.screenshot({ path: 'shots/v2_hint_spel_staand.png' }); await freeze(p, false); }
-    i = await waitPend(p, i => humanRecv(i) && (i.scoreklaar || i.pending.pass), 90000); if (i) { await freeze(p, true); await p.screenshot({ path: 'shots/v2_hint_schiet_staand.png' }); await freeze(p, false); }
+    i = await waitPend(p, i => humanRecv(i) && !i.scoreklaar);
+    if (i) {
+      await freeze(p, true);
+      console.log('HINT7', await p.evaluate(() => ({ sk: __tienen.ball.scoreklaar, pass: !!(__tienen.G.pending && __tienen.G.pending.pass), ready: document.getElementById('ready').textContent })));
+      await p.screenshot({ path: 'shots/v2_hint_spel_staand.png' });
+      await freeze(p, false);
+    }
+    // speel over, wacht op een scoreklare beurt
+    const swipePass = async () => { const vp = p.viewportSize(); const cx = vp.width/2, cy = vp.height*0.62, u = Math.min(vp.width, vp.height)/100; await p.mouse.move(cx, cy); await p.mouse.down(); for (let s=1;s<=4;s++) await p.mouse.move(cx + 30*u*s/4, cy); await p.mouse.up(); };
+    for (let n = 0; n < 8; n++) {
+      i = await waitPend(p, i => i.pending && i.pending.human && i.pending.kind === 'receive' && !i.pending.resolved && i.pending.inReal < 0.05, 20000);
+      if (!i) break;
+      if (i.scoreklaar) {
+        await freeze(p, true);
+        console.log('HINT8', await p.evaluate(() => ({ sk: __tienen.ball.scoreklaar, pass: !!(__tienen.G.pending && __tienen.G.pending.pass), ready: document.getElementById('ready').textContent })));
+        await p.screenshot({ path: 'shots/v2_hint_schiet_staand.png' });
+        await freeze(p, false);
+        break;
+      }
+      await swipePass();
+    }
     await p.context().close();
   }
+
   if (SECT.includes('keeper')) {
     p = await mk(false, '&fk=me'); await p.tap('#btnAlone');
     for (let k = 0; k < 4; k++) {

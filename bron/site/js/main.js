@@ -150,7 +150,7 @@ let lastHint = '';
 function updateHint() {
   let h = '';
   const pd = G.pending;
-  const sk = ball.scoreklaar || !!(pd && pd.pass && pd.kind === 'receive' && !pd.resolved);
+  const sk = ball.scoreklaar;
   if (G.screen === 'play' && !G.paused) {
     const need = pd && pd.kind === 'keeper' ? 'keeper' : pd && pd.kind === 'finale' ? 'finshot' : sk ? 'shoot' : 'pass';
     if (pd && !pd.resolved && pd.who.isHuman && !G.drill && G.settings.hints && (!knows(need) || G.mode === 'together')) {
@@ -512,6 +512,7 @@ function execute(pd) {
     }
     const err = q === 'perfect' ? 0 : q === 'goed' ? 0.5 : 1.2;
     const c = contactPoint(to, err); kickBall(p, c, 1.15);
+    if (!ball.scoreklaar) { ball.scoreklaar = true; SND.play('good', 0.5); popup('⚡ Scoreklaar!', ball.pos.clone().add(new THREE.Vector3(0, 0.75, 0)), '#ffd23f', 22, 1.3); }
     setPending(to, 'receive', 1.15, c, { pass: true });
     return;
   }
@@ -1065,7 +1066,7 @@ function drillAction() {
   if (pd && pd.kind === 'finale') return 'shoot';
   if (d && d.mode === 'tutorial') return LESSONS[d.li].cue;
   if (d && d.mode === 'training') return TRICKS.find(x => x.id === d.trick).cue;
-  return ball.scoreklaar || (pd && pd.pass) ? 'shoot' : 'pass';
+  return ball.scoreklaar ? 'shoot' : 'pass';
 }
 function maybeFirstRun() {
   if (AUTO || Q.has('nointro') || localStorage.getItem('tienen_intro')) return false;
@@ -1203,8 +1204,8 @@ function drawCue(pd, act, S) {
   fxc.fillStyle = 'rgba(15,25,40,.82)'; roundRect(-tw / 2, -th / 2, tw, th, th / 2); fxc.fill();
   fxc.lineWidth = 2; fxc.strokeStyle = '#ffd23f'; fxc.stroke();
   fxc.fillStyle = '#ffd23f'; fxc.fillText(txt, 0, 1); fxc.restore();
-  // aanraken + schieten: pulserend doelwit op de garage
-  if (act !== 'pass' && act !== 'juggle' && act !== 'receive' && !keeper && ctrlType(pd.who) === 'touch') {
+  // pulserend doelwit alleen als schieten telt (scoreklaar)
+  if (ball.scoreklaar && (act === 'shoot' || act === 'kop' || act === 'hak' || act === 'omhaal') && ctrlType(pd.who) === 'touch') {
     const g = screenOf(new THREE.Vector3(G.aim.x * 0.6, 1.0, 0)); if (g.behind) return;
     const r = clamp(S / 14, 18, 34) * (1 + 0.15 * Math.sin(realNow() * 6));
     fxc.lineWidth = 3; fxc.strokeStyle = 'rgba(255,210,63,.9)'; fxc.beginPath(); fxc.arc(g.x, g.y, r, 0, Math.PI * 2); fxc.stroke();
@@ -1258,11 +1259,11 @@ function drawFX(rdt) {
     const act = drillAction();
     if (G.drill || !knows(act) || (act === 'pass' && !knows('pass'))) drawCue(pd, act, S);
   }
-  if (pd && pd.who.isHuman && !AUTO && pd.kind === 'receive' && (ball.scoreklaar || pd.pass) && ctrlType(pd.who) !== 'touch') {
+  if (pd && pd.who.isHuman && !AUTO && pd.kind === 'receive' && ball.scoreklaar && ctrlType(pd.who) !== 'touch') {
     const s = screenOf(new THREE.Vector3(G.aim.x, 1.0, 0));
     if (!s.behind) { fxc.strokeStyle = '#ffd23f'; fxc.lineWidth = 3; fxc.beginPath(); fxc.arc(s.x, s.y, 13, 0, Math.PI * 2); fxc.moveTo(s.x - 21, s.y); fxc.lineTo(s.x + 21, s.y); fxc.moveTo(s.x, s.y - 21); fxc.lineTo(s.x, s.y + 21); fxc.stroke(); }
   }
-  if (pd && pd.who.isHuman && !AUTO && pd.kind === 'receive' && !ball.scoreklaar && !pd.pass) {
+  if (pd && pd.who.isHuman && !AUTO && pd.kind === 'receive' && !ball.scoreklaar) {
     const me = screenOf(pd.who.pos);
     for (const m of fieldPlayers()) {
       if (m === pd.who) continue; const s = screenOf(m.pos.clone().add(new THREE.Vector3(0, 2.0 * m.look.height + 0.55, 0))); if (s.behind) continue;
