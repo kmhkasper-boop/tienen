@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { buildWorld, makeBall, makeCharacter, animateCharacter, setAnim, FIELD } from './world.js';
 import * as SND from './audio.js';
-import { onInput, aim, pollKeyboardAim, pollKeyboardMove, pollPads, padInfo, setTouchTarget, setTouchEnabled } from './input.js';
+import { onInput, aim, pollKeyboardAim, pollKeyboardMove, pollPads, padInfo, setTouchTarget, setTouchEnabled, pollPadMove, pollKeyboardSprint, pollPadSprint, isKeyHeld } from './input.js';
 import { KIDS, ADULTS, SPECIALS, selectedKid, cfgFromKid, cfgFromAdult, tricksFor, addXp, recordMatch, partijUnlocked, unlockAll, PROG, specialOf, selectKid, isUnlocked, xpInto, levelOf, kidById, TRICK_ORDER } from './roster.js';
 
 const VERSION = '__V__';
@@ -159,6 +159,16 @@ function updateHint() {
   let h = '';
   const pd = G.pending;
   const sk = ball.scoreklaar;
+  if (G.screen === 'play' && !G.paused && G.mode === 'partij') {
+    if (G.settings.hints) {
+      const has = partijCarrier() && partijHuman() && partijCarrier().i === partijHuman().i;
+      if (G.duel && G.duel.phase === 'offer') h = G.duel.kind === 'special' ? 'Special nu, of pass / schot' : 'Schijn ← →, of pass / schot';
+      else if (has) h = '';
+      else h = '';
+    }
+    if (h !== lastHint) { $('hint').innerHTML = h; lastHint = h; }
+    return;
+  }
   if (G.screen === 'play' && !G.paused) {
     const need = pd && pd.kind === 'keeper' ? 'keeper' : pd && pd.kind === 'finale' ? 'finshot' : sk ? 'shoot' : 'pass';
     if (pd && !pd.resolved && pd.who.isHuman && !G.drill && G.settings.hints && (!knows(need) || G.mode === 'together')) {
@@ -211,7 +221,14 @@ function guideHTML() {
 <tr><td>Pauze</td><td>+ knop</td></tr></table>
 ` };
   const order = [G.lastSrcType, ...['kb', 'touch', 'pad'].filter(k => k !== G.lastSrcType)];
-  return order.map(k => sec[k]).join('') + `<p style="opacity:.75;font-size:12px">Hoe beter je timing (ring raakt de cirkel), hoe beter je trap. Moeilijke trucs = kleinere marge, meer punten eraf.</p>`;
+  const partij = `<h4>🆚 Partijtje</h4><table>
+<tr><td>Lopen</td><td>WASD of pijltjes · linkerstick · joystick linksonder</td></tr>
+<tr><td>Pass</td><td><span class="key">J</span> of knop Pass — naar de medespeler in jouw richting</td></tr>
+<tr><td>Schot</td><td><span class="key">Spatie</span> vasthouden voor kracht</td></tr>
+<tr><td>Sprint</td><td><span class="key">Shift</span> of R2</td></tr>
+<tr><td>Zonder bal</td><td>Spatie / J = afpakken · Tab = wissel naar wie bij de bal is</td></tr>
+<tr><td>Handigheidje</td><td>Als iemand dichtbij komt: kort ← of → (of E voor special). Geen pauze, je mag ook passen of schieten.</td></tr></table>`;
+  return order.map(k => sec[k]).join('') + partij + `<p style="opacity:.75;font-size:12px">In Alleen/Samen telt de timing (ring raakt de cirkel). In Partijtje loop je vrij, met de bal aan de voet.</p>`;
 }
 const RULES_HTML = `<h3>Spelregels Tienen</h3>
 <ul><li>Eén doel, één keeper, de rest valt aan.</li><li>Iedereen begint met evenveel punten (standaard <b>10</b>, of <b>5</b> in een kort potje).</li>
@@ -246,6 +263,9 @@ function syncSettingsUI() {
 function goMenu() {
   G.screen = 'menu'; G.paused = false; G.timers = []; G.pending = null; G.shot = null; G.finale = null; stopDrill(); G.mode = 'menu'; G.duel = null; G.partij = null;
   $('duelui').classList.add('hidden'); $('pscore').classList.add('hidden'); $('confwrap').classList.add('hidden'); $('hud').classList.remove('partij');
+  if (typeof syncPartijPad === 'function') syncPartijPad(false);
+  if (typeof hideSkillCue === 'function') hideSkillCue();
+  if (typeof restoreOccluders === 'function') restoreOccluders();
   setAwayGoal(false); clearPlayers(); demoSetup();
   $('hud').classList.add('hidden'); show('menu'); setTouchEnabled(true); refreshMenuCard();
 }
@@ -844,7 +864,11 @@ onInput(e => {
   if (sheetOpen) { if (['OK', 'OKSPACE', 'BACK', 'START'].includes(e.type)) closeSheet(); return; }
   if (G.screen === 'lobby') return lobbyInput(e);
   if (G.screen === 'play' && !G.paused) {
-    if (G.duel) return duelInput(e);
+    if (G.mode === 'partij') {
+      if (e.type === 'START') return pauseGame();
+      return partijInput(e);
+    }
+    if (G.duel) { if (duelInput(e)) return; }
     if (e.type === 'START') return pauseGame();
     if (G.drill && G.drill.mode === 'training') {
       if (e.type === 'DIGIT' && TRICKS[e.n - 1]) return setTrick(TRICKS[e.n - 1].id);
@@ -918,8 +942,8 @@ function startTogether() { if (!G.lobby.length) return; startGame('together', G.
 
 // ---------- knoppen ----------
 function toggleMute() { SND.setMuted(!SND.isMuted()); $('btnMute').textContent = SND.isMuted() ? '🔇' : '🔊'; }
-function pauseGame() { if (G.screen !== 'play') return; G.paused = true; show('pause'); }
-function resumeGame() { G.paused = false; show(null); }
+function pauseGame() { if (G.screen !== 'play') return; G.paused = true; show('pause'); if (typeof syncPartijPad === 'function') syncPartijPad(); }
+function resumeGame() { G.paused = false; show(null); if (typeof syncPartijPad === 'function') syncPartijPad(); }
 const click = (id, fn) => $(id).addEventListener('click', ev => { SND.unlock(); SND.play('click'); fn(ev); });
 click('btnAlone', () => startGame('alone', [{ src: 'any' }]));
 click('btnTogether', openLobby);
@@ -998,7 +1022,7 @@ const CUES = {
   omhaal: { kb: [KEY('↑') + '<span class="cap">dan snel</span>' + KEY('↓'), '↑ dan ↓'], touch: [SW('⟳', 0, 0) + '<span class="cap">teken een rondje (of ↑↓)</span>', 'rondje ⟳'], pad: [PADD([7, 3]) + '<span class="cap">onder, dan snel links</span>', 'onder → links'] },
   keeper: { kb: [KEY('←') + KEY('↑') + KEY('→') + '<span class="cap">duik</span>' + KEY('Spatie') + '<span class="cap">vang</span>', '← ↑ → duik'], touch: [SW('←', -8, 0) + SW('↑') + SW('→', 8, 0) + '<span class="cap">veeg = duik · tik = vang</span>', 'veeg ← ↑ →'], pad: ['🕹️<span class="cap">stick = duik</span>' + PADD([5]) + '<span class="cap">vang</span>', 'stick = duik'] },
   special: { kb: [KEY('E') + '<span class="cap">special (combo op het scherm)</span>', 'E = special'], touch: [SW('✌️', 0, 0) + '<span class="cap">twee vingers, dan de combo</span>', '2 vingers'], pad: ['R3<span class="cap"> + combo</span>', 'R3 = special'] },
-  duel: { kb: [KEY('←') + KEY('→') + KEY('↑') + KEY('↓') + KEY('Spatie'), 'volg de toetsen'], touch: [SW('←', -8, 0) + SW('→', 8, 0) + '<span class="cap">veeg de kant van het teken</span>', 'veeg / tik'], pad: [PADD([3,5,7]) + '<span class="cap">volg de tekens</span>', 'volg de tekens'] },
+  duel: { kb: [KEY('←') + ' of ' + KEY('→'), 'kort schijn-beweging'], touch: [SW('←', -8, 0) + ' of ' + SW('→', 8, 0), 'veeg links of rechts'], pad: [ '<span class="cap">stick ← of →</span>', 'schijn'] },
 };
 const cueType = () => (G.players[0] ? ctrlType(G.players[0]) : G.lastSrcType);
 function cueHTML(a) { const c = CUES[a] || CUES.receive; return (c[cueType()] || c.kb)[0]; }
@@ -1014,7 +1038,7 @@ const LESSONS = [
   { t: 'Omhaal', txt: 'De <b>omhaal</b> is lastig, maar −3. Perfect telt als −5!', cue: 'omhaal', feed: 'shot', need: 1, done: 'OMHAAL!', count: ev => ev.kind === 'action' && ev.shot === 'omhaal' ? 1 : 0 },
   { t: 'Keepen', txt: 'Nu sta jij op doel. <b>Duik</b> naar de kant van de bal.', cue: 'keeper', feed: 'keeper', need: 2, done: 'Wat een keeper!', count: ev => ev.kind === 'save' ? 1 : 0 },
   { t: 'Special', txt: 'Elk kind heeft één <b>special</b>. Druk de combo (eenvoudig: alleen de start).', cue: 'special', feed: 'shot', need: 1, done: 'Dat is jouw truckje!', count: ev => ev.kind === 'action' && (ev.shot === 'special' || ev.special) ? 1 : 0 },
-  { t: 'Duel', txt: 'Zoom op de voeten. <b>Volg de tekens</b>, daarna schijn links of rechts.', cue: 'duel', feed: 'duel', need: 2, done: 'Voorbij gespeeld!', count: ev => ev.kind === 'duelwin' ? 1 : ev.kind === 'duellose' ? 'reset' : 0 },
+  { t: 'Handigheidje', txt: 'Als iemand dichtbij komt verschijnt een kort teken. <b>← of →</b> (of je special). Of je past/schiet gewoon. Geen pauze.', cue: 'duel', feed: 'duel', need: 2, done: 'Voorbij gespeeld!', count: ev => ev.kind === 'duelwin' ? 1 : ev.kind === 'duellose' ? 'reset' : 0 },
 ];
 const TRICKS = [
   { id: 'schot', ico: '⚽', label: 'Schot', cue: 'shoot', minLv: 1 }, { id: 'kop', ico: '🙆', label: 'Kop', cue: 'kop', minLv: 2 },
@@ -1340,7 +1364,6 @@ function drawFX(rdt) {
     fxc.fillRect(0, 0, W, H);
     G.flash = Math.max(0, G.flash - rdt);
   }
-  if (G.duel) { drawDuelFX(); return; }
   if (G.screen === 'play' || G.screen === 'result') {
     for (const p of G.players) {
       if (p.isHuman && G.screen === 'play' && !keeperView()) {
@@ -1502,14 +1525,13 @@ function frame() {
     if (realNow() < G.slowUntil) ts = G.slowScale;
     else if (G.pending && G.pending.who.isHuman && !AUTO && !G.pending.resolved && Math.abs(G.pending.tPerfect - G.gt) < 0.35) ts = 0.6;
     G.timeScale = ts;
-    if (G.duel) { ts = 0.08; G.timeScale = ts; }
     const dt = rdt * ts * SPEED;
     G.gt += dt;
     if (G.duel) duelTick();
     if (G.screen === 'play') {
-      if (G.mode === 'partij' && !G.duel) partijHumanMove(dt);
+      if (G.mode === 'partij') partijHumanMove(dt);
       step(dt);
-      if (G.mode === 'partij' && !G.duel) partijThink(dt);
+      if (G.mode === 'partij') partijThink(dt);
     }
     else if (G.screen === 'menu' || G.screen === 'lobby' || G.screen === 'bod') { runTimers(); demoStep(dt); }
     else { runTimers(); physicsStep(dt); }
@@ -1538,7 +1560,10 @@ window.__tienen = {
       switches: G.stats.switches || 0, saveStreak: G.saveStreak, diff: G.settings.diff,
       kid: humanKidId(), confidence: G.confidence || 0, level: humanKidId() ? levelOf(humanKidId()) : 0,
       partij: G.partij ? { score: G.partij.score.slice(), to: G.partij.to, n: G.partij.n, carrier: G.partij.carrier } : null,
-      duel: G.duel ? { phase: G.duel.phase, role: G.duel.role, si: G.duel.si, steps: G.duel.steps, need: G.duel.phase === 'seq' ? G.duel.steps[G.duel.si] : (G.duel.phase === 'feint' ? 'feint' : null), foeFeint: G.duel.foeFeint, result: G.duel.result, left: G.duel.stepT ? (G.duel.stepT + G.duel.window - (performance.now()/1000)) : 0 } : null,
+      duel: G.duel ? { phase: G.duel.phase, role: G.duel.role, kind: G.duel.kind, need: G.duel.need || (G.duel.kind === 'special' ? 'SPEC' : 'LEFT'), result: G.duel.result, left: G.duel.window != null ? (G.duel.t0 + G.duel.window - G.gt) : 0 } : null,
+      cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z, clipped: !!G._camClipped },
+      human: (() => { const h = G.players.find(p => p.isHuman); return h ? { i: h.i, x: h.pos.x, z: h.pos.z, face: h.face, has: !!(G.partij && G.partij.carrier === h.i) } : null; })(),
+      ball: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z },
       unlocked: { partij: partijUnlocked(), kids: PROG.unlocked.slice(), cheat: !!PROG.cheat },
       finale: !!G.finale, finaleIdx: G.finale ? G.finale.idx : -1, goals: G.stats.goals, paused: G.paused, shot: G.shot ? { type: G.shot.type, by: G.shot.by.i, done: G.shot.done, cx: G.shot.cross.x, cy: G.shot.cross.y } : null, keeperX: G.players[G.keeper] ? G.players[G.keeper].pos.x : 0, camRightX: new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).x };
   },
@@ -1550,17 +1575,6 @@ if ('serviceWorker' in navigator && !Q.has('nosw')) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded) return; reloaded = true; if (G.screen !== 'play') location.reload(); });
 }
 
-syncSettingsUI();
-applyQualityLook();
-goMenu();
-if (!maybeFirstRun()) {
-  if (Q.get('mode') === 'partij') startPartij(+(Q.get('n') || 3));
-  else if (Q.get('mode') === 'train') startDrill('training');
-  else if (Q.get('mode') === 'tut') startDrill('tutorial');
-  else if (Q.get('kid') && isUnlocked(Q.get('kid'))) { selectKid(Q.get('kid')); refreshMenuCard(); }
-}
-$('loading').classList.add('hidden');
-requestAnimationFrame(frame);
 
 
 // ---------- v3: selectie, voortgang, vertrouwen, specials ----------
@@ -1679,157 +1693,143 @@ function updatePscore() {
 }
 
 
-// ---------- Duel: close-up op de voeten, combo + schijn ----------
-function startDuel(me, foe, role) {
-  if (G.duel || !me || !foe) return;
-  G.duel = {
-    me, foe, role: role || 'atk',
-    phase: 'zoom', t0: realNow(),
-    steps: duelSteps(), si: 0, stepT: 0, window: 0,
-    foeFeint: Math.random() < 0.5 ? 'L' : 'R', myFeint: null,
-    hits: 0, result: null, camFrom: camera.position.clone(),
-  };
-  G.pausedDuel = true; // game time almost frozen via step skip
-  ball.vel.multiplyScalar(0.15);
-  $('duelui').classList.remove('hidden');
-  $('hud').classList.add('duel');
-  $('duelRole').textContent = role === 'def' ? 'Afpakken!' : 'Behouden!';
-  $('duelPrompt').textContent = '';
-  $('duelHint').textContent = 'Volg de tekens';
-  SND.play('whoosh', 0.6);
-  later(0.01, () => {}); // noop, we use real time in duelTick
+// ---------- Handigheidje: korte skill in de loop, geen zoom en geen pauze ----------
+function skillWindow() {
+  const conf = G.confidence || 0;
+  const base = 0.9 + conf / 140; // ~0.9–1.6 s
+  if (G.mode === 'tutorial' || (G.drill && G.drill.mode === 'training')) return base * 1.35;
+  return base;
 }
-function duelSteps() {
-  const n = (G.confidence || 40) >= 70 ? 2 : 3;
-  const pool = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'TAP'];
-  const a = [];
-  for (let i = 0; i < n; i++) a.push(pool[(Math.random() * pool.length) | 0]);
-  return a;
-}
-function duelWindow() { return (0.95 + (G.confidence || 0) / 180) * (G.mode === 'tutorial' || (G.drill && G.drill.mode === 'training') ? 1.35 : 1); }
-
-function duelPromptHTML(step) {
+function skillNeedLabel(kind) {
   const typ = G.lastSrcType || 'kb';
-  const arrow = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓' }[step];
-  if (arrow) return `<span class="key">${arrow}</span>`;
-  if (step === 'TAP') {
-    const lab = typ === 'touch' ? 'tik' : typ === 'pad' ? 'A' : 'spatie';
-    return `<span class="key">${lab}</span>`;
+  if (kind === 'special') {
+    const lab = typ === 'touch' ? 'twee vingers' : typ === 'pad' ? 'R3' : 'E';
+    return `<span class="key">${lab}</span><small>special</small>`;
   }
-  const [lab] = comboLabel([step], typ);
-  return `<span class="key">${lab}</span>`;
+  return `<span class="key">←</span> of <span class="key">→</span><small>schijn</small>`;
+}
+function placeSkillCue(who) {
+  const el = $('skillcue'); if (!el || !who) return;
+  const s = screenOf(who.pos.clone().add(new THREE.Vector3(0, 2.35 * (who.look.height || 1), 0)));
+  if (s.behind) { el.style.opacity = '0'; return; }
+  el.style.left = clamp(s.x, 70, W - 70) + 'px';
+  el.style.top = clamp(s.y, 80, H - 80) + 'px';
+  el.style.opacity = '1';
+}
+function showSkillCue(d) {
+  const el = $('skillcue'); if (!el) return;
+  el.innerHTML = skillNeedLabel(d.kind);
+  el.classList.remove('hidden');
+  placeSkillCue(d.me);
+}
+function hideSkillCue() {
+  const el = $('skillcue'); if (!el) return;
+  el.classList.add('hidden'); el.innerHTML = '';
 }
 
+function startDuel(me, foe, role) {
+  offerSkill(me, foe, role || 'atk');
+}
+function offerSkill(me, foe, role) {
+  if (G.duel || !me || !foe) return;
+  if (role === 'def' && !me.isHuman) return;
+  // alleen de mens met de bal (of de mens die dicht op de drager zit) krijgt een cue
+  const atk = role !== 'def';
+  const kind = (atk && me.special && Math.random() < 0.4) ? 'special' : 'feint';
+  G.duel = {
+    me, foe, role: atk ? 'atk' : 'def',
+    phase: 'offer', kind,
+    t0: G.gt, window: skillWindow(),
+    result: null, need: kind === 'special' ? 'SPEC' : 'LR',
+  };
+  G.pausedDuel = false;
+  showSkillCue(G.duel);
+  SND.play('whoosh', 0.35);
+}
 function duelTick() {
   const d = G.duel; if (!d) return;
-  const rn = realNow();
-  if (d.phase === 'zoom') {
-    if (rn - d.t0 > 0.45) { d.phase = 'seq'; d.si = 0; beginDuelStep(); }
+  if (d.phase === 'offer') {
+    placeSkillCue(d.me);
+    if (G.gt > d.t0 + d.window) dismissSkill('timeout');
     return;
   }
-  if (d.phase === 'seq') {
-    if (rn > d.stepT + d.window) { d.result = 'late'; endDuel(false, 'te laat'); }
-    return;
+  if (d.phase === 'done' && G.gt > (d.doneAt || 0) + 0.35) {
+    hideSkillCue();
+    const won = d.result === 'win', me = d.me, foe = d.foe, role = d.role;
+    G.duel = null;
+    if (G.drill) { drillEvent({ kind: won ? 'duelwin' : 'duellose' }); if (G.drill.mode !== 'tutorial' || !G.drill.hold) scheduleFeed(1.0); }
   }
-  if (d.phase === 'feint') {
-    if (rn > d.stepT + d.window + 0.15) {
-      // geen keuze: verlies als aanvaller, willekeurig als verdediger
-      if (!d.myFeint) d.myFeint = Math.random() < 0.5 ? 'L' : 'R';
-      resolveFeint();
-    }
-  }
-}
-function beginDuelStep() {
-  const d = G.duel; if (!d) return;
-  const step = d.steps[d.si];
-  d.stepT = realNow(); d.window = duelWindow();
-  $('duelPrompt').innerHTML = duelPromptHTML(step);
-  $('duelHint').textContent = `${d.si + 1}/${d.steps.length}`;
-}
-function beginFeint() {
-  const d = G.duel; if (!d) return;
-  d.phase = 'feint'; d.myFeint = null; d.stepT = realNow(); d.window = duelWindow() + 0.25;
-  $('duelRole').textContent = d.role === 'atk' ? 'Schijn!' : 'Blokkeer!';
-  $('duelPrompt').innerHTML = `<span class="key">←</span>  of  <span class="key">→</span>`;
-  $('duelHint').textContent = d.role === 'atk' ? 'Kies de andere kant dan je tegenstander' : 'Kies dezelfde kant';
-  // lichte 'telegraaf' van de tegenstander
-  const lean = d.foeFeint === 'L' ? -1 : 1;
-  d.foe.char.extra.dir = lean;
 }
 function duelInput(e) {
-  const d = G.duel; if (!d || d.result) return;
-  if (e.type === 'START') return pauseGame();
-  if (d.phase === 'seq') {
-    const need = d.steps[d.si];
-    const got = e.type === 'STICKUP' ? 'UP' : e.type === 'PASS' ? (e.dir < 0 ? 'LEFT' : 'RIGHT') : e.type;
-    if (!['LEFT', 'RIGHT', 'UP', 'DOWN', 'TAP', 'SPEC', 'KOP', 'HAK'].includes(got) && got !== need) return;
-    const ok = got === need || (need === 'TAP' && (got === 'TAP' || got === 'SPEC'));
-    if (ok) {
-      d.hits++; d.si++; SND.play('touch', 0.7);
-      if (d.si >= d.steps.length) beginFeint(); else beginDuelStep();
-    } else { d.result = 'wrong'; endDuel(false, 'fout'); }
-    return;
-  }
-  if (d.phase === 'feint') {
-    let side = null;
-    if (e.type === 'LEFT' || (e.type === 'PASS' && e.dir < 0)) side = 'L';
-    else if (e.type === 'RIGHT' || (e.type === 'PASS' && e.dir > 0)) side = 'R';
-    if (!side) return;
-    d.myFeint = side; resolveFeint();
-  }
-}
-function resolveFeint() {
-  const d = G.duel; if (!d || d.result) return;
-  const match = d.myFeint === d.foeFeint;
-  const win = d.role === 'atk' ? !match : match; // aanvaller wil de andere kant, verdediger dezelfde
-  endDuel(win, win ? (d.role === 'atk' ? 'Voorbij!' : 'Afgepakt!') : (d.role === 'atk' ? 'Onderuit' : 'Er langs'));
-}
-function endDuel(win, msg) {
-  const d = G.duel; if (!d || d.phase === 'done') return;
-  d.phase = 'done'; d.result = win ? 'win' : 'lose';
-  $('duelPrompt').textContent = msg;
-  $('duelHint').textContent = win ? 'Yes!' : 'Volgende keer';
-  SND.play(win ? 'good' : 'miss');
-  if (win) { addConf(14); grantXp(12, 'duel'); } else addConf(-10);
-  popup(msg, d.me.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), win ? '#7CFC8A' : '#ff6b5b', 28, 1.2);
-  const me = d.me, foe = d.foe, role = d.role, won = win;
-  setTimeout(() => {
-    $('duelui').classList.add('hidden'); $('hud').classList.remove('duel');
-    G.duel = null; G.pausedDuel = false;
-    if (G.drill) { drillEvent({ kind: won ? 'duelwin' : 'duellose' }); if (G.drill.mode !== 'tutorial' || !G.drill.hold) scheduleFeed(1.0); return; }
-    if (G.mode === 'partij') partijAfterDuel(me, foe, role, won);
-  }, 700);
-}
-
-function updateDuelCamera(dt) {
-  const d = G.duel; if (!d) return false;
-  const mid = d.me.pos.clone().add(d.foe.pos).multiplyScalar(0.5);
-  mid.y = 0;
-  const dir = new THREE.Vector3().subVectors(d.foe.pos, d.me.pos); dir.y = 0;
-  if (dir.lengthSq() < 0.01) dir.set(0, 0, 1); dir.normalize();
-  const side = new THREE.Vector3(-dir.z, 0, dir.x);
-  // camera laag bij de voeten, iets opzij — leesbaar in portrait
-  const back = portrait() ? 2.55 : 2.8;
-  const height = portrait() ? 0.95 : 1.05;
-  const want = mid.clone().addScaledVector(side, back * 0.15).add(new THREE.Vector3(-dir.x * 0.2, height, -dir.z * 0.2));
-  // sta iets naast het tweetal, kijk naar de voeten/bal
-  const look = mid.clone(); look.y = 0.15; look.addScaledVector(dir, 0.2);
-  camPos.lerp(want, clamp(dt * 6, 0, 1));
-  camLook.lerp(look, clamp(dt * 6, 0, 1));
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const d = G.duel; if (!d || d.phase !== 'offer' || d.result) return false;
+  if (e.type === 'START') { pauseGame(); return true; }
+  // pass/schot/sprint: cue negeren, actie gewoon uitvoeren
+  if (e.type === 'PASS' || e.type === 'TAP' || e.type === 'TAP_UP' || e.type === 'SPRINT' || e.type === 'SPRINT_UP' || e.type === 'SWITCH') return false;
+  const typ = e.type === 'STICKUP' ? 'UP' : e.type === 'PASS' ? (e.dir < 0 ? 'LEFT' : 'RIGHT') : e.type;
+  let ok = false, attempt = false;
+  if (d.kind === 'feint' && (typ === 'LEFT' || typ === 'RIGHT')) { ok = true; attempt = true; }
+  else if (d.kind === 'special' && (typ === 'SPEC' || typ === 'HAK' || typ === 'KOP')) { ok = true; attempt = true; }
+  else if (['LEFT', 'RIGHT', 'UP', 'DOWN', 'SPEC', 'HAK', 'KOP'].includes(typ)) { attempt = true; ok = false; }
+  if (!attempt) return false;
+  resolveSkill(ok);
   return true;
 }
-
-function drawDuelFX() {
-  const d = G.duel; if (!d || (d.phase !== 'seq' && d.phase !== 'feint')) return;
-  const t = 1 - clamp((realNow() - d.stepT) / Math.max(0.05, d.window), 0, 1);
-  const el = $('duelBarFill');
-  if (el) { el.style.width = (t * 100) + '%'; el.style.background = t > 0.35 ? '#7CFC8A' : '#ff6b5b'; }
+function dismissSkill(why) {
+  const d = G.duel; if (!d || d.phase !== 'offer') return;
+  // negeren is ok: geen straf
+  d.phase = 'done'; d.result = 'skip'; d.doneAt = G.gt - 0.4;
+  hideSkillCue();
+  G.duel = null;
+}
+function resolveSkill(win) {
+  const d = G.duel; if (!d || d.phase !== 'offer') return;
+  d.phase = 'done'; d.result = win ? 'win' : 'lose'; d.doneAt = G.gt;
+  hideSkillCue();
+  const me = d.me, foe = d.foe;
+  if (win) {
+    addConf(10); grantXp(8, 'duel');
+    SND.play('whoosh', 0.8); SND.play('good', 0.55);
+    popup('Voorbij!', me.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#7CFC8A', 24, 0.9);
+    slowmo(0.42, 0.38);
+    // tegenspeler opzij, jij er langs
+    const away = new THREE.Vector3().subVectors(foe.pos, me.pos); away.y = 0;
+    if (away.lengthSq() < 0.01) away.set(1, 0, 0);
+    away.normalize();
+    foe.pos.addScaledVector(away, 1.35); foe.goal.copy(foe.pos); foe.faceLock = G.gt + 0.45;
+    const fwd = new THREE.Vector3(Math.sin(me.face || 0), 0, Math.cos(me.face || 0));
+    me.pos.addScaledVector(fwd, 1.05);
+    me.goal.copy(me.pos);
+    me.faceLock = G.gt + 0.25;
+    if (G.partij) { setCarrier(me); partijGlueBall(me); }
+  } else {
+    addConf(-8);
+    SND.play('miss', 0.7);
+    popup('Bal kwijt', me.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ff6b5b', 22, 0.9);
+    if (G.partij) {
+      setCarrier(foe);
+      ball.pos.set(foe.pos.x, BALL_R, foe.pos.z + (foe.team === 0 ? 0.3 : -0.3));
+      ball.vel.set(0, 0, 0); ball.lastToucher = foe.i;
+      const back = new THREE.Vector3().subVectors(me.pos, foe.pos); back.y = 0;
+      if (back.lengthSq() < 0.01) back.set(0, 0, me.team === 0 ? -1 : 1);
+      back.normalize(); me.pos.addScaledVector(back, 0.8); me.goal.copy(me.pos);
+    }
+  }
+  if (G.partij) G.partij.lastDuel = G.gt;
+  // drill event na een kort moment via duelTick
+  if (!G.drill) { G.duel = null; }
 }
 
+function updateDuelCamera(dt) { return false; } // geen zoom meer
+function drawDuelFX() { }
 
-// ---------- Partijtje 3v3 / 4v4: afpakken & behouden ----------
+
+
+// ---------- Partijtje 3v3 / 4v4: vrij lopen, afpakken & behouden ----------
 G.partijN = 3;
+const CAM_BOX = { xMin: -5.15, xMax: 5.15, yMin: 5.15, yMax: 12.8, zMin: 1.75, zMax: 13.85 };
+const _camRay = new THREE.Raycaster();
+const _fadedOcc = new Set();
+
 function openPartij() {
   if (!partijUnlocked()) { banner('Nog niet!', 'Speel meer potjes of train naar level 4', '#ffd23f', 1.6); return; }
   G.screen = 'partijsetup'; show('partijsetup');
@@ -1838,9 +1838,9 @@ function startPartij(n, opt) {
   n = n || G.partijN || 3; opt = opt || {};
   stopDrill(); clearPlayers(); G.timers = []; G.pending = null; G.shot = null; G.finale = null; G.stats = { goals: 0, switches: 0 };
   G.mode = 'partij'; G.screen = 'play'; G.paused = false; G.drill = null; G.keeper = -1; resetConf();
+  G.duel = null; G.pausedDuel = false; hideSkillCue();
   setAwayGoal(true);
   const teamN = n;
-  // mens + andere kids in team 0, AI-rest + adults in team 1
   const me = selectedKid();
   const pool = KIDS.filter(k => k.id !== me.id);
   const mates = pool.slice(0, teamN - 1);
@@ -1851,53 +1851,66 @@ function startPartij(n, opt) {
   cfgs.forEach((c, i) => {
     const p = makePlayer(i, c); p.kidId = c.id; p.special = c.special || null; p.team = i < teamN ? 0 : 1; G.players.push(p);
   });
-  G.partij = { n: teamN, score: [0, 0], to: +(opt.to || Q.get('to') || 3), carrier: null, lastDuel: 0, kickoffT: 0 };
+  // laatste van elk team is last man / keeper-achtig
+  G.players.filter(p => p.team === 0).at(-1).lastMan = true;
+  G.players.filter(p => p.team === 1).at(-1).lastMan = true;
+  G.partij = { n: teamN, score: [0, 0], to: +(opt.to || Q.get('to') || 3), carrier: null, lastDuel: 0, kickoffT: 0, charge: null, sprint: false, joy: { x: 0, z: 0 } };
   G.lastPlayCfg = { mode: 'partij', n: teamN, humans: [{ src: 'any' }] };
   $('hud').classList.remove('hidden'); $('hud').classList.add('partij'); show(null);
-  ball.state = 'dead'; ball.scoreklaar = true; ball.held = null;
+  ball.state = 'dead'; ball.scoreklaar = false; ball.held = null;
   updatePscore(); renderConf();
+  syncPartijPad();
   partijKickoff(0);
 }
 function partijHomes() {
   const P = G.partij, n = P.n;
-  // team 0 valt +z aan (pionnen), team 1 valt de garage aan (−z)
-  const rows = n === 4 ? [[-3.2, -1.0, 1.0, 3.2], [3.5, 6.5, 9.0, 6.5]] : [[-2.6, 0, 2.6], [4.5, 7.5, 4.5]];
-  // x-spread, then we'll set z per team
+  const xs = n === 4 ? [-3.2, -1.0, 1.0, 3.2] : [-2.6, 0, 2.6];
   const t0 = G.players.filter(p => p.team === 0), t1 = G.players.filter(p => p.team === 1);
-  t0.forEach((p, i) => { p.home.set(rows[0][i] || (i - 1) * 2, 0, 3.2 + (i === 0 ? 0 : 1.2)); p.goal.copy(p.home); });
-  t1.forEach((p, i) => { p.home.set(rows[0][i] || (i - 1) * 2, 0, FIELD.zMax - 3.2 - (i === 0 ? 0 : 1.2)); p.goal.copy(p.home); });
+  t0.forEach((p, i) => { p.home.set(xs[i] || (i - 1) * 2, 0, p.lastMan ? 2.4 : 3.4 + (i % 2) * 0.8); p.goal.copy(p.home); });
+  t1.forEach((p, i) => { p.home.set(xs[i] || (i - 1) * 2, 0, FIELD.zMax - (p.lastMan ? 2.4 : 3.4 + (i % 2) * 0.8)); p.goal.copy(p.home); });
 }
 function partijKickoff(byTeam) {
   const P = G.partij; if (!P) return;
-  G.phase = 'live'; G.pending = null; G.shot = null; P.carrier = null; P.kickoffT = G.gt;
+  G.phase = 'live'; G.pending = null; G.shot = null; P.carrier = null; P.kickoffT = G.gt; P.charge = null;
+  hideSkillCue(); G.duel = null;
   partijHomes();
-  for (const p of G.players) { p.pos.copy(p.home); p.goal.copy(p.home); p.faceLock = 0; }
-  ball.held = null; ball.state = 'live'; ball.scoreklaar = true; ball.bounces = 0;
+  for (const p of G.players) { p.pos.copy(p.home); p.goal.copy(p.home); p.faceLock = 0; p.face = p.team === 0 ? 0 : Math.PI; }
+  ball.held = null; ball.state = 'live'; ball.scoreklaar = false; ball.bounces = 0;
   const hum = G.players.find(p => p.isHuman) || G.players[0];
   const start = byTeam ? (G.players.find(p => p.team === 1) || G.players[P.n]) : hum;
   const dir = start.team === 0 ? 1 : -1;
-  ball.pos.set(start.pos.x, BALL_R, start.pos.z + dir * 0.45); ball.vel.set(0, 0, 0);
+  start.face = dir > 0 ? 0 : Math.PI;
   setCarrier(start);
-  if (start.isHuman) setPending(start, 'receive', 0.7, ball.pos.clone(), { pass: true, noLate: true });
+  partijGlueBall(start);
+  G._camSnap = true;
   banner('Partijtje!', (byTeam ? 'Zij' : 'Jij') + ' trapt af', '#ffd23f', 1.4);
   SND.play('whistle');
   updatePscore();
+  syncPartijPad();
 }
 
 function partijCarrier() {
   const P = G.partij; if (!P) return null;
-  if (P.carrier && G.players[P.carrier]) return G.players[P.carrier];
+  if (P.carrier != null && G.players[P.carrier]) return G.players[P.carrier];
   return null;
 }
 function setCarrier(p) {
   const P = G.partij; if (!P) return;
   P.carrier = p ? p.i : null;
-  if (G.pending && G.pending.noLate && (!p || G.pending.who !== p)) G.pending = null;
+  syncPartijPad();
+}
+function partijGlueBall(p) {
+  if (!p) return;
+  const fwd = new THREE.Vector3(Math.sin(p.face || 0), 0, Math.cos(p.face || 0));
+  const ahead = (G.partij && G.partij.sprint) ? 0.52 : 0.42;
+  ball.pos.set(p.pos.x + fwd.x * ahead, BALL_R, p.pos.z + fwd.z * ahead);
+  ball.vel.set(fwd.x * 0.2, 0, fwd.z * 0.2); ball.state = 'live'; ball.lastToucher = p.i;
 }
 
 function partijGoal(team, prev) {
   const P = G.partij; if (!P || G.phase === 'dead') return;
-  P.score[team]++; G.phase = 'dead'; G.pending = null; P.carrier = null;
+  P.score[team]++; G.phase = 'dead'; G.pending = null; P.carrier = null; P.charge = null;
+  hideSkillCue(); G.duel = null;
   updatePscore(); renderConf();
   const me = team === 0;
   banner(me ? 'GOAL!' : 'Tegengoal', P.score[0] + ' – ' + P.score[1], me ? '#ffd23f' : '#ff6b5b', 1.8);
@@ -1905,7 +1918,9 @@ function partijGoal(team, prev) {
   if (me) { addConf(16); grantXp(20, 'goal'); } else addConf(-8);
   if (P.score[team] >= P.to) later(2.2, partijEnd);
   else later(2.2, () => partijKickoff(1 - team));
+  syncPartijPad();
 }
+
 function partijEnd() {
   const P = G.partij; if (!P) return;
   G.phase = 'done'; G.screen = 'result';
@@ -1913,36 +1928,25 @@ function partijEnd() {
   $('resTitle').textContent = win ? 'Gewonnen!' : P.score[0] === P.score[1] ? 'Gelijk' : 'Verloren';
   $('resList').innerHTML = `<li>Jullie <span>${P.score[0]}</span></li><li>Zij <span>${P.score[1]}</span></li>`;
   recordMatch(humanKidId(), win ? 30 : 10);
-  grantXp(win ? 0 : 0, 'partij'); // al via recordMatch
+  grantXp(win ? 0 : 0, 'partij');
   show('result'); setAwayGoal(false);
   $('hud').classList.remove('partij');
   $('pscore').classList.add('hidden');
+  syncPartijPad(false);
+  hideSkillCue();
 }
 
 function partijOut() {
   const P = G.partij; if (!P) return;
-  G.phase = 'dead'; G.pending = null; P.carrier = null;
+  G.phase = 'dead'; G.pending = null; P.carrier = null; P.charge = null;
+  hideSkillCue(); G.duel = null;
   banner('Uit!', 'Kick-off', '#ff9f43', 1.2);
   later(1.4, () => partijKickoff(0));
 }
 
 function partijAfterDuel(me, foe, role, won) {
-  const P = G.partij; if (!P) return;
-  const winner = won ? me : foe, loser = won ? foe : me;
-  setCarrier(winner);
-  // winner houdt/krijgt de bal aan de voeten, loser stuit achteruit
-  const back = new THREE.Vector3().subVectors(loser.pos, winner.pos); back.y = 0; if (back.lengthSq() < 0.01) back.set(0, 0, 1); back.normalize();
-  loser.pos.addScaledVector(back, 1.1); loser.goal.copy(loser.pos);
-  ball.pos.set(winner.pos.x, BALL_R + 0.02, winner.pos.z + (winner.team === 0 ? 0.35 : -0.35));
-  ball.vel.set(0, 0, 0); ball.state = 'live'; ball.lastToucher = winner.i;
-  if (winner.isHuman) {
-    const face = winner.team === 0 ? 0 : Math.PI;
-    // klaar om te passen/schieten
-    setPending(winner, 'receive', 0.55, ball.pos.clone(), { pass: true });
-    G.pending.tPerfect = G.gt + 0.55;
-    ball.scoreklaar = true;
-  }
-  G.phase = 'live';
+  // legacy hook: skill resolve doet dit zelf
+  if (won) setCarrier(me); else setCarrier(foe);
 }
 
 function partijBounds() {
@@ -1954,57 +1958,52 @@ function partijBounds() {
   if (ball.pos.z < -0.45) { partijOut(); return true; }
   return false;
 }
+
 function partijThink(dt) {
   const P = G.partij; if (!P) return;
   if (partijBounds()) return;
-  if (G.duel || G.phase !== 'live') return;
+  if (G.phase !== 'live' && G.phase !== 'shot') return;
+  if (G.phase === 'shot') return;
 
   let closest = G.players[0], best = 99;
   for (const p of G.players) {
     const d = p.pos.distanceTo(ball.pos);
     if (d < best) { best = d; closest = p; }
   }
-  const car = partijCarrier();
-  // losse bal: wie erbij is pakt 'm
-  if (!car && best < 1.35 && ball.pos.y < 0.95) {
-    setCarrier(closest);
-    ball.lastToucher = closest.i;
-    if (closest.isHuman && !G.pending) setPending(closest, 'receive', 0.4, contactPoint(closest, 0), { pass: true });
+  let car = partijCarrier();
+  if (!car && best < 1.2 && ball.pos.y < 0.85) {
+    if (P.noPickupUntil && G.gt < P.noPickupUntil && closest.i === P.passBy) {
+      const next = G.players.filter(x => x !== closest).sort((a, b) => a.pos.distanceTo(ball.pos) - b.pos.distanceTo(ball.pos))[0];
+      if (next && next.pos.distanceTo(ball.pos) < 1.2) { setCarrier(next); car = next; ball.lastToucher = next.i; }
+    } else {
+      setCarrier(closest);
+      ball.lastToucher = closest.i;
+      car = closest;
+    }
   }
-  if (car && car.pos.distanceTo(ball.pos) > 2.0 && ball.pos.y < 0.7) setCarrier(null);
+  if (car && car.pos.distanceTo(ball.pos) > 2.2 && ball.pos.y < 0.7) { setCarrier(null); car = null; }
 
-  // afpakken: tegenspeler dicht op de drager
+  // skill-offer als een tegenstander dicht op de menselijke drager komt
   const nowCar = partijCarrier();
-  if (nowCar && ball.pos.y < 0.75 && G.gt - (P.kickoffT || 0) > 0.85 && G.gt > (P.nextTackle || 0)) {
-    const foes = G.players.filter(p => p.team !== nowCar.team).sort((a, b) => a.pos.distanceTo(nowCar.pos) - b.pos.distanceTo(nowCar.pos));
-    const t = foes[0];
-    if (t && t.pos.distanceTo(nowCar.pos) < 0.95) {
-      P.nextTackle = G.gt + 0.7;
-      const chance = t.isHuman ? 0.45 : (nowCar.isHuman ? 0.7 : 0.55);
-      if (Math.random() < chance) {
-        const back = new THREE.Vector3().subVectors(nowCar.pos, t.pos); back.y = 0;
-        if (back.lengthSq() < 0.01) back.set(0, 0, nowCar.team === 0 ? -1 : 1);
-        back.normalize();
-        nowCar.pos.addScaledVector(back, 0.7); nowCar.goal.copy(nowCar.pos);
-        setCarrier(t);
-        P.lastDuel = G.gt; // niet meteen een duel na de tackle
-        ball.lastToucher = t.i;
-        ball.pos.set(t.pos.x, BALL_R, t.pos.z + (t.team === 0 ? 0.3 : -0.3));
-        ball.vel.set(0, 0, 0);
-        if (t.isHuman && !G.pending) setPending(t, 'receive', 0.45, ball.pos.clone(), { pass: true });
-      }
+  if (nowCar && nowCar.isHuman && !G.duel && G.gt - (P.lastDuel || 0) > 2.2 && G.gt - (P.kickoffT || 0) > 1.0) {
+    const foe = G.players.filter(p => p.team !== nowCar.team).sort((a, b) => a.pos.distanceTo(nowCar.pos) - b.pos.distanceTo(nowCar.pos))[0];
+    if (foe && foe.pos.distanceTo(nowCar.pos) < 1.35) {
+      P.lastDuel = G.gt;
+      offerSkill(nowCar, foe, 'atk');
     }
   }
 
-  if (G.gt - (P.lastDuel || 0) > 2.4) {
-    const hum = G.players.find(p => p.isHuman);
-    const car2 = partijCarrier();
-    if (hum && car2 && car2.team !== hum.team && hum.pos.distanceTo(car2.pos) < 1.25) {
-      P.lastDuel = G.gt; startDuel(hum, car2, 'def'); return;
-    }
-    if (hum && car2 && car2.i === hum.i) {
-      const foe = G.players.filter(p => p.team !== hum.team).sort((a, b) => a.pos.distanceTo(hum.pos) - b.pos.distanceTo(hum.pos))[0];
-      if (foe && foe.pos.distanceTo(hum.pos) < 1.25) { P.lastDuel = G.gt; startDuel(hum, foe, 'atk'); return; }
+  // AI-afpakken (niet tijdens een open skill-cue van de mens)
+  if (nowCar && ball.pos.y < 0.75 && G.gt - (P.kickoffT || 0) > 0.9 && G.gt > (P.nextTackle || 0)) {
+    const skillOpen = G.duel && G.duel.phase === 'offer' && G.duel.me === nowCar;
+    if (!skillOpen) {
+      const foes = G.players.filter(p => p.team !== nowCar.team).sort((a, b) => a.pos.distanceTo(nowCar.pos) - b.pos.distanceTo(nowCar.pos));
+      const t = foes[0];
+      if (t && t.pos.distanceTo(nowCar.pos) < 0.85) {
+        P.nextTackle = G.gt + 0.75;
+        const chance = t.isHuman ? 0.4 : (nowCar.isHuman ? 0.38 : 0.55);
+        if (Math.random() < chance) partijDoTackle(t, nowCar);
+      }
     }
   }
 
@@ -2016,16 +2015,15 @@ function partijThink(dt) {
     const atk = p.team === 0 ? 1 : -1;
     const goalZ = p.team === 0 ? FIELD.zMax : 0.15;
     if (has) {
-      // met de bal: richting doel, eventueel iets opzij om een tegenstander te ontwijken
       const blocker = G.players.filter(m => m.team !== p.team).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
       let x = p.pos.x;
       if (blocker && blocker.pos.distanceTo(p.pos) < 2.2) x += Math.sign(p.pos.x - blocker.pos.x || 1) * 0.9;
       p.goal.set(clamp(x, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, p.pos.z + atk * 2.2);
-      if (!G.pending && G.gt > (p._aiAt || 0)) {
-        p._aiAt = G.gt + rand(0.22, 0.45);
+      if (G.gt > (p._aiAt || 0)) {
+        p._aiAt = G.gt + rand(0.28, 0.55);
         const distG = Math.abs(goalZ - p.pos.z);
         const marked = blocker && blocker.pos.distanceTo(p.pos) < 1.3;
-        if (distG < 7.5 && (!marked || distG < 4.5) && Math.random() < 0.88) {
+        if (distG < 7.2 && (!marked || distG < 4.2) && Math.random() < 0.82) {
           G.aim.x = rand(-0.85, 0.85); G.aim.y = rand(0.55, 1.45);
           G.aim.touchSet = false;
           partijTryShot(p, 'schot');
@@ -2033,30 +2031,30 @@ function partijThink(dt) {
           const mates = G.players.filter(m => m.team === p.team && m !== p);
           mates.sort((a, b) => (p.team === 0 ? b.pos.z - a.pos.z : a.pos.z - b.pos.z));
           const mate = mates[0] || null;
-          if (mate) {
-            const c = contactPoint(mate, 0.15);
-            c.z = clamp(c.z + atk * 0.4, 1.2, FIELD.zMax - 1.2);
-            kickBall(p, c, 0.85); setCarrier(null); setPending(mate, 'receive', 0.85, c, { pass: true }); ball.scoreklaar = true;
-          }
+          if (mate) partijDoPass(p, mate);
         }
       }
     } else if (!car3) {
-      // losse bal: de dichtstbijzijnde sprint, anderen dekken
-      if (p === closest || p.pos.distanceTo(ball.pos) < 3.5) p.goal.set(ball.pos.x, 0, ball.pos.z);
+      if (p.lastMan && p.pos.distanceTo(ball.pos) > 4) {
+        p.goal.set(clamp(ball.pos.x * 0.4, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, p.team === 0 ? 2.2 : FIELD.zMax - 2.2);
+      } else if (p === closest || p.pos.distanceTo(ball.pos) < 3.6) p.goal.set(ball.pos.x, 0, ball.pos.z);
       else p.goal.set(clamp(p.home.x * 0.5 + ball.pos.x * 0.5, FIELD.xMin + 0.4, FIELD.xMax - 0.4), 0, clamp(ball.pos.z + atk * -1.2, 1.2, FIELD.zMax - 1.2));
     } else if (teamHas) {
-      // vooruit aanbieden, op hoogte van de aanval
-      const off = atk * (2.0 + (p.i % 3) * 0.6);
-      const side = (p.i % 2 ? 1 : -1) * 2.0;
-      p.goal.set(clamp(car3.pos.x + side + Math.sin(G.gt * 0.9 + p.i) * 0.4, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp(car3.pos.z + off, 1.4, FIELD.zMax - 1.4));
+      // aanbieden: steunloop vooruit of in de breedte
+      const off = atk * (p.lastMan ? -0.4 : (2.2 + (p.i % 3) * 0.7));
+      const side = (p.i % 2 ? 1 : -1) * 2.1;
+      p.goal.set(clamp(car3.pos.x + side + Math.sin(G.gt * 0.9 + p.i) * 0.5, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp(car3.pos.z + off, 1.3, FIELD.zMax - 1.3));
     } else {
-      // pressen: de twee dichtstbijzijnde op de drager, rest dekt het doel
+      // dekken: last man bij eigen doel, één presser, rest markeert
       const foes = G.players.filter(m => m.team === p.team).sort((a, b) => a.pos.distanceTo(car3.pos) - b.pos.distanceTo(car3.pos));
-      const rank = foes.indexOf(p);
-      if (rank <= 1) {
-        p.goal.set(car3.pos.x + Math.sin(G.gt * 1.1 + p.i) * 0.2, 0, car3.pos.z + (p.team === 0 ? -0.25 : 0.25));
+      if (p.lastMan) {
+        p.goal.set(clamp(car3.pos.x * 0.45, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, p.team === 0 ? 2.3 : FIELD.zMax - 2.3);
+      } else if (foes.indexOf(p) === 0) {
+        p.goal.set(car3.pos.x + Math.sin(G.gt * 1.1 + p.i) * 0.15, 0, car3.pos.z + (p.team === 0 ? -0.3 : 0.3));
       } else {
-        p.goal.set(clamp(car3.pos.x * 0.4, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp((p.team === 0 ? 3.2 : FIELD.zMax - 3.2), 1.4, FIELD.zMax - 1.4));
+        const atkFoes = G.players.filter(m => m.team === car3.team && m !== car3);
+        const mark = atkFoes[p.i % Math.max(1, atkFoes.length)] || car3;
+        p.goal.set(clamp(mark.pos.x * 0.7 + car3.pos.x * 0.3, FIELD.xMin + 0.5, FIELD.xMax - 0.5), 0, clamp(mark.pos.z + (p.team === 0 ? -0.8 : 0.8), 1.3, FIELD.zMax - 1.3));
       }
     }
     p.goal.x = clamp(p.goal.x, FIELD.xMin + 0.4, FIELD.xMax - 0.4);
@@ -2064,13 +2062,56 @@ function partijThink(dt) {
   }
 }
 
-function partijTryShot(p, type) {
+function partijDoTackle(t, car) {
+  const P = G.partij; if (!P || !t || !car) return false;
+  const back = new THREE.Vector3().subVectors(car.pos, t.pos); back.y = 0;
+  if (back.lengthSq() < 0.01) back.set(0, 0, car.team === 0 ? -1 : 1);
+  back.normalize();
+  car.pos.addScaledVector(back, 0.7); car.goal.copy(car.pos);
+  setCarrier(t);
+  P.lastDuel = G.gt;
+  ball.lastToucher = t.i;
+  partijGlueBall(t);
+  setAnim(t.char, 'kick', 0.35);
+  SND.play('touch', 0.7);
+  return true;
+}
+
+function partijDoPass(p, mate) {
+  const P = G.partij; if (!p || !P) return;
+  const mates = G.players.filter(m => m.team === p.team && m !== p);
+  if (!mate) {
+    const fwd = new THREE.Vector3(Math.sin(p.face || 0), 0, Math.cos(p.face || 0));
+    let best = null, sc = -99;
+    for (const m of mates) {
+      const d = new THREE.Vector3().subVectors(m.pos, p.pos); d.y = 0;
+      const dist = Math.max(0.2, d.length()); d.multiplyScalar(1 / dist);
+      const score = d.dot(fwd) * 2.4 - dist * 0.1;
+      if (score > sc) { sc = score; best = m; }
+    }
+    mate = best || mates[0];
+  }
+  if (!mate) return;
+  const atk = p.team === 0 ? 1 : -1;
+  const c = mate.pos.clone(); c.y = 0.45; c.z = clamp(c.z + atk * 0.55, 0.8, FIELD.zMax - 0.8);
+  setAnim(p.char, 'pass', 0.4); SND.play('kick', 0.6);
+  p.face = Math.atan2(mate.pos.x - p.pos.x, mate.pos.z - p.pos.z); p.faceLock = G.gt + 0.3;
+  kickBall(p, c, 0.85);
+  setCarrier(null);
+  P.noPickupUntil = G.gt + 0.55; P.passBy = p.i;
+  if (G.duel && G.duel.phase === 'offer') dismissSkill('pass');
+}
+
+function partijTryShot(p, type, power) {
   const goalZ = p.team === 0 ? FIELD.zMax + 0.05 : -0.05;
-  const tx = (G.aim.touchSet ? clamp(G.aim.x, -1.05, 1.05) : rand(-0.8, 0.8));
-  const ty = G.aim.touchSet ? G.aim.y : rand(0.55, 1.4);
+  const faceX = Math.sin(p.face || 0);
+  const tx = (G.aim.touchSet ? clamp(G.aim.x, -1.05, 1.05) : clamp(faceX * 1.1 + rand(-0.35, 0.35), -1.15, 1.15));
+  const ty = G.aim.touchSet ? G.aim.y : rand(0.45, 1.35);
   const target = new THREE.Vector3(tx, ty, goalZ);
   const S = type === 'special' && p.special ? p.special : (SHOTS[type] || SHOTS.schot);
-  const T = clamp(ball.pos.distanceTo(target) / (S.speed || 16), 0.35, 1.5);
+  const pow = power == null ? 1 : clamp(power, 0.45, 1.15);
+  const spd = (S.speed || 16) * (0.7 + 0.3 * pow);
+  const T = clamp(ball.pos.distanceTo(target) / spd, 0.28, 1.45);
   setAnim(p.char, S.anim || 'kick', 0.5);
   SND.play('kickHard');
   kickBall(p, target, T);
@@ -2078,44 +2119,285 @@ function partijTryShot(p, type) {
   G.phase = 'shot';
   G.shot = { by: p, type: type || 'schot', q: 'goed', T, t0: G.gt, cross: { x: tx, y: ty }, scoreklaar: true, crossed: false, bounced: false, saved: null, done: false, partij: true };
   later(T + 0.6, () => { if (G.phase === 'shot') G.phase = 'live'; });
+  if (G.duel && G.duel.phase === 'offer') dismissSkill('shot');
+}
+
+function partijHuman() { return G.players.find(x => x.isHuman); }
+
+function partijMoveVec() {
+  let sx = 0, sz = 0;
+  const kb = pollKeyboardMove();
+  sx += kb.x; sz += -kb.z;
+  const src = (partijHuman() || {}).src;
+  let pi = 0;
+  if (src && String(src).startsWith('pad')) pi = +src.slice(3) || 0;
+  const pad = (typeof pollPadMove === 'function') ? pollPadMove(pi) : { x: 0, y: 0 };
+  sx += pad.x || 0; sz += -(pad.y || 0);
+  const P = G.partij;
+  if (P && P.joy) { sx += P.joy.x || 0; sz += P.joy.z || 0; }
+  const len = Math.hypot(sx, sz);
+  if (len < 0.12) return { x: 0, z: 0 };
+  sx /= len; sz /= len;
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd); fwd.y = 0;
+  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, 1); else fwd.normalize();
+  const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+  return { x: right.x * sx + fwd.x * sz, z: right.z * sx + fwd.z * sz };
 }
 
 function partijHumanMove(dt) {
-  const P = G.partij; if (!P || G.duel) return;
-  const p = G.players.find(x => x.isHuman); if (!p) return;
-  const mv = pollKeyboardMove();
-  let px = mv.x, pz = -mv.z; // W/↑ = vooruit richting +z? wait mv.z: down-up, up is negative z in poll (W/Up = z-1)
-  // pollKeyboardMove: z = (d?1:0)-(u?1:0) so Up = -1. We want Up = toward away goal (+z) for team 0.
-  pz = -mv.z;
-  const pads = aim.pads.find(v => v) || 0;
-  // also pad left stick y — we only have x in aim.pads. skip y for now or use last
-  if (!px && pads) px = pads;
-  // camera-relative: team 0 looks toward +z, so x is world x, z is world z
-  if (p.team === 1) { pz = -pz; px = -px; }
-  const spd = (p.speed || 4.6) * (partijCarrier() && partijCarrier().i === p.i ? 0.85 : 1);
-  if (px || pz) {
-    const len = Math.hypot(px, pz) || 1;
-    p.goal.set(clamp(p.pos.x + (px / len) * 1.6, FIELD.xMin + 0.4, FIELD.xMax - 0.4), 0, clamp(p.pos.z + (pz / len) * 1.6, 0.6, FIELD.zMax - 0.6));
-    p.face = Math.atan2(px / len, pz / len);
+  const P = G.partij; if (!P || G.phase === 'dead' || G.phase === 'done') return;
+  const p = partijHuman(); if (!p) return;
+  const sprintKey = (typeof pollKeyboardSprint === 'function' && pollKeyboardSprint())
+    || (typeof pollPadSprint === 'function' && pollPadSprint())
+    || (P.sprintTouch|0);
+  P.sprint = !!sprintKey;
+  const mv = partijMoveVec();
+  const has = partijCarrier() && partijCarrier().i === p.i;
+  const spd = (p.speed || 4.6) * (P.sprint ? 1.45 : 1) * (has ? 0.86 : 1);
+  if (mv.x || mv.z) {
+    const step = spd * dt;
+    p.pos.x = clamp(p.pos.x + mv.x * step, FIELD.xMin + 0.35, FIELD.xMax - 0.35);
+    p.pos.z = clamp(p.pos.z + mv.z * step, 0.55, FIELD.zMax - 0.55);
+    p.goal.copy(p.pos);
+    p.face = Math.atan2(mv.x, mv.z);
     p.faceLock = G.gt + 0.2;
+  } else {
+    p.goal.copy(p.pos);
   }
-  const car = partijCarrier();
-  if (car && car.i === p.i) {
-    // bal aan de voet
+  if (has && ball.pos.y < 0.55 && G.phase === 'live') {
     const fwd = new THREE.Vector3(Math.sin(p.face || 0), 0, Math.cos(p.face || 0));
-    const want = p.pos.clone().addScaledVector(fwd, 0.42); want.y = BALL_R;
-    if (ball.pos.y < 0.45 && !G.shot) { ball.pos.lerp(want, clamp(dt * 8, 0, 1)); ball.vel.set(fwd.x * spd * 0.3, 0, fwd.z * spd * 0.3); }
-    if (!G.pending) setPending(p, 'receive', 0.8, ball.pos.clone(), { pass: true, noLate: true });
+    const ahead = P.sprint ? 0.55 : 0.42;
+    const want = p.pos.clone().addScaledVector(fwd, ahead); want.y = BALL_R;
+    ball.pos.lerp(want, clamp(dt * 10, 0, 1));
+    ball.vel.set(fwd.x * spd * 0.25, 0, fwd.z * spd * 0.25);
+    ball.state = 'live'; ball.lastToucher = p.i;
   }
+  // lichte scheiding zodat lijven niet in elkaar schuiven
+  for (const o of G.players) {
+    if (o === p) continue;
+    const dx = p.pos.x - o.pos.x, dz = p.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.01 && d < 0.7) {
+      const push = (0.7 - d) * 0.5;
+      p.pos.x += (dx / d) * push; p.pos.z += (dz / d) * push;
+      p.pos.x = clamp(p.pos.x, FIELD.xMin + 0.35, FIELD.xMax - 0.35);
+      p.pos.z = clamp(p.pos.z, 0.55, FIELD.zMax - 0.55);
+    }
+  }
+  // schot-lading automatisch lossen na max
+  if (P.charge && realNow() - P.charge.t0 > 1.15) partijReleaseShot();
+}
+
+function partijInput(e) {
+  const P = G.partij; if (!P || G.screen !== 'play' || G.paused) return;
+  if (e.type === 'START') return pauseGame();
+  if (G.duel && duelInput(e)) return;
+  const p = partijHuman(); if (!p) return;
+  if (!isHumanTurnSrc(p, e.src) && e.src !== 'touch' && e.src !== 'ui') {
+    // 'any' src in alleen-partij
+    if (p.src && p.src !== 'any') return;
+  }
+  const has = partijCarrier() && partijCarrier().i === p.i;
+  if (e.type === 'SPRINT') { P.sprintTouch = 1; return; }
+  if (e.type === 'SPRINT_UP') { P.sprintTouch = 0; return; }
+  if (e.type === 'SWITCH') return partijSwitch();
+  if (has) {
+    if (e.type === 'PASS') return partijDoPass(p);
+    if (e.type === 'TAP' && !P.charge) { P.charge = { t0: realNow(), src: e.src }; syncPartijPad(); return; }
+    if (e.type === 'TAP_UP' && P.charge) return partijReleaseShot();
+    if (e.type === 'SPEC' && p.special) { partijTryShot(p, 'special', 1); return; }
+    if (e.type === 'KOP') { partijTryShot(p, 'kop', 0.85); return; }
+    if (e.type === 'HAK') { partijTryShot(p, 'hak', 0.8); return; }
+  } else {
+    if (e.type === 'TAP' || e.type === 'PASS') return partijTryTackle(p);
+    if (e.type === 'SWITCH' || e.type === 'SPEC') return partijSwitch();
+  }
+}
+function partijReleaseShot() {
+  const P = G.partij, p = partijHuman();
+  if (!P || !p || !P.charge) return;
+  const held = clamp((realNow() - P.charge.t0) / 1.05, 0.35, 1.12);
+  P.charge = null;
+  if (!(partijCarrier() && partijCarrier().i === p.i)) { syncPartijPad(); return; }
+  partijTryShot(p, 'schot', held);
+  syncPartijPad();
+}
+function partijTryTackle(p) {
+  const car = partijCarrier();
+  const tgt = (car && car.team !== p.team) ? car : null;
+  const dest = tgt ? tgt.pos : ball.pos;
+  const d = p.pos.distanceTo(dest);
+  const fwd = new THREE.Vector3().subVectors(dest, p.pos); fwd.y = 0;
+  if (fwd.lengthSq() > 0.01) { fwd.normalize(); p.face = Math.atan2(fwd.x, fwd.z); }
+  p.pos.addScaledVector(fwd, Math.min(1.15, d));
+  p.pos.x = clamp(p.pos.x, FIELD.xMin + 0.35, FIELD.xMax - 0.35);
+  p.pos.z = clamp(p.pos.z, 0.55, FIELD.zMax - 0.55);
+  p.goal.copy(p.pos); p.faceLock = G.gt + 0.2;
+  setAnim(p.char, 'kick', 0.3);
+  SND.play('touch', 0.5);
+  if (tgt && p.pos.distanceTo(tgt.pos) < 1.15) {
+    const ok = Math.random() < (0.55 + (G.confidence || 0) / 400);
+    if (ok) { partijDoTackle(p, tgt); popup('Afgepakt!', p.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#7CFC8A', 22, 0.8); }
+    else popup('Net niet', p.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ffa94d', 20, 0.7);
+  } else if (!tgt && p.pos.distanceTo(ball.pos) < 1.3 && ball.pos.y < 0.9) {
+    setCarrier(p); partijGlueBall(p);
+  }
+}
+function partijSwitch() {
+  const hum = partijHuman(); if (!hum) return;
+  const mates = G.players.filter(p => p.team === hum.team && !p.isHuman);
+  if (!mates.length) return;
+  const car = partijCarrier();
+  let best = mates.slice().sort((a, b) => a.pos.distanceTo(ball.pos) - b.pos.distanceTo(ball.pos))[0];
+  if (car && car.team === hum.team && !car.isHuman) best = car;
+  if (!best) return;
+  best.isHuman = true; best.src = hum.src || 'any';
+  hum.isHuman = false; hum.src = null;
+  G.stats.switches = (G.stats.switches || 0) + 1;
+  SND.play('click', 0.5);
+  syncPartijPad();
+}
+
+function restoreOccluders() {
+  for (const m of _fadedOcc) {
+    if (m.material && m.userData._op0 != null) {
+      m.material.opacity = m.userData._op0;
+      m.material.transparent = m.userData._tr0;
+      m.material.depthWrite = m.userData._dw0;
+    }
+  }
+  _fadedOcc.clear();
+}
+function clampCamPoint(v) {
+  v.x = clamp(v.x, CAM_BOX.xMin, CAM_BOX.xMax);
+  v.y = clamp(v.y, CAM_BOX.yMin, CAM_BOX.yMax);
+  v.z = clamp(v.z, CAM_BOX.zMin, CAM_BOX.zMax);
+  return v;
+}
+function fadeAndPull(want, look) {
+  restoreOccluders();
+  const dir = new THREE.Vector3().subVectors(want, look);
+  const dist = dir.length();
+  if (dist < 0.2) return want;
+  dir.normalize();
+  _camRay.set(look, dir); _camRay.far = dist;
+  const list = (world && world.occluders) || [];
+  const hits = list.length ? _camRay.intersectObjects(list, false) : [];
+  let pulled = want.clone();
+  for (const h of hits) {
+    const m = h.object;
+    if (!m.userData.occlude || !m.material || Array.isArray(m.material)) continue;
+    if (!m.userData._matCloned) { m.material = m.material.clone(); m.userData._matCloned = true; }
+    if (m.userData._op0 == null) {
+      m.userData._op0 = m.material.opacity ?? 1;
+      m.userData._tr0 = !!m.material.transparent;
+      m.userData._dw0 = m.material.depthWrite !== false;
+    }
+    m.material.transparent = true;
+    m.material.opacity = 0.16;
+    m.material.depthWrite = false;
+    _fadedOcc.add(m);
+  }
+  if (hits[0] && hits[0].distance < dist - 0.35) {
+    pulled.copy(look).addScaledVector(dir, Math.max(2.0, hits[0].distance - 0.5));
+  }
+  return clampCamPoint(pulled);
 }
 
 function updatePartijCamera(dt) {
-  const p = G.players.find(x => x.isHuman) || G.players[0];
-  const atkZ = p.team === 0 ? 1 : -1;
-  const back = portrait() ? 6.2 : 7.2, up = portrait() ? 3.4 : 3.8;
-  const want = new THREE.Vector3(p.pos.x * 0.45, up, p.pos.z - atkZ * back);
-  const look = new THREE.Vector3(p.pos.x * 0.3, 0.6, p.pos.z + atkZ * 3);
-  camPos.lerp(want, clamp(dt * 2.2, 0, 1)); camLook.lerp(look, clamp(dt * 2.2, 0, 1));
+  const p = partijHuman() || G.players[0];
+  const focus = ball.pos.clone().lerp(p ? p.pos : ball.pos, 0.3);
+  focus.y = 0.35;
+  const height = portrait() ? 9.8 : 7.8;
+  const back = portrait() ? 8.0 : 6.6;
+  // hoog achter de actie (aan de garage-kant), nooit in de muur
+  const want = new THREE.Vector3(focus.x * 0.12, height, focus.z - back);
+  clampCamPoint(want);
+  const look = new THREE.Vector3(focus.x * 0.5, 0.4, focus.z + 2.2);
+  look.x = clamp(look.x, FIELD.xMin + 0.4, FIELD.xMax - 0.4);
+  look.z = clamp(look.z, 0.6, FIELD.zMax - 0.15);
+  const pulled = fadeAndPull(want, look);
+  const k = G._camSnap ? 1 : (1 - Math.exp(-dt * 2.8));
+  G._camSnap = false;
+  camPos.lerp(pulled, k); camLook.lerp(look, k);
   camera.position.copy(camPos); camera.lookAt(camLook);
+  // ruimer beeld in portrait
+  const destFov = portrait() ? 62 : 52;
+  if (Math.abs(camera.fov - destFov) > 0.2) { camera.fov += (destFov - camera.fov) * clamp(dt * 4, 0, 1); camera.updateProjectionMatrix(); }
+  G._camClipped = Math.abs(camera.position.x) > CAM_BOX.xMax + 0.05 || camera.position.y < CAM_BOX.yMin - 0.05
+    || camera.position.z < CAM_BOX.zMin - 0.05 || camera.position.z > CAM_BOX.zMax + 0.05;
   return true;
 }
+
+function syncPartijPad(forceOn) {
+  const pad = $('partijpad'), guide = $('pkeyguide');
+  const on = forceOn === false ? false : (G.mode === 'partij' && G.screen === 'play' && !G.paused);
+  if (pad) {
+    pad.classList.toggle('hidden', !on);
+    const touch = on && (isTouch || G.lastSrcType === 'touch' || (window.matchMedia && matchMedia('(pointer: coarse)').matches) || pad.classList.contains('force-touch'));
+    pad.classList.toggle('touch', !!touch);
+    const has = !!(G.partij && partijCarrier() && partijHuman() && partijCarrier().i === partijHuman().i);
+    pad.classList.toggle('hasball', has);
+    if ($('btnPShoot')) $('btnPShoot').classList.toggle('held', !!(G.partij && G.partij.charge));
+  }
+  if (guide) {
+    const showG = on && !(pad && pad.classList.contains('touch'));
+    guide.classList.toggle('hidden', !showG);
+    if (showG) {
+      const has = !!(G.partij && partijCarrier() && partijHuman() && partijCarrier().i === partijHuman().i);
+      guide.innerHTML = has
+        ? '<b>WASD / pijltjes</b> lopen · <b>J</b> pass · <b>Spatie</b> schot (vasthouden) · <b>Shift</b> sprint · <b>E</b> special'
+        : '<b>WASD / pijltjes</b> lopen · <b>Spatie</b> of <b>J</b> afpakken · <b>Tab</b> wissel · <b>Shift</b> sprint';
+    }
+  }
+}
+
+function bindPartijPad() {
+  if (G._padBound) return; G._padBound = true;
+  const joy = $('joy'), knob = $('joyknob');
+  let pid = null, cx = 0, cy = 0, R = 52;
+  const setJoy = (x, z) => {
+    if (!G.partij) return;
+    G.partij.joy = { x, z };
+    if (knob) { knob.style.transform = `translate(${x * R}px, ${-z * R}px)`; }
+  };
+  const joyAt = (ev) => {
+    const r = joy.getBoundingClientRect();
+    const dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
+    const m = Math.hypot(dx, dy), lim = r.width * 0.42;
+    const nx = m > lim ? dx / m : dx / lim, nz = m > lim ? -dy / m : -dy / lim;
+    setJoy(clamp(nx, -1, 1), clamp(nz, -1, 1));
+  };
+  if (joy) {
+    joy.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); pid = ev.pointerId; joy.setPointerCapture(pid); joyAt(ev); }, { passive: false });
+    joy.addEventListener('pointermove', ev => { if (pid == null || ev.pointerId !== pid) return; ev.preventDefault(); joyAt(ev); }, { passive: false });
+    const end = ev => { if (pid == null || ev.pointerId !== pid) return; pid = null; setJoy(0, 0); };
+    joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
+  }
+  const press = (type, ev) => { ev.preventDefault(); ev.stopPropagation(); SND.unlock(); partijInput({ src: 'ui', type, t: realNow() }); };
+  const el = (id, down, up) => {
+    const b = $(id); if (!b) return;
+    b.addEventListener('pointerdown', ev => { b.classList.add('held'); press(down, ev); });
+    b.addEventListener('pointerup', ev => { b.classList.remove('held'); if (up) press(up, ev); });
+    b.addEventListener('pointercancel', ev => { b.classList.remove('held'); if (up) press(up, ev); });
+  };
+  el('btnPPass', 'PASS');
+  el('btnPShoot', 'TAP', 'TAP_UP');
+  el('btnPSprint', 'SPRINT', 'SPRINT_UP');
+  el('btnPTackle', 'TAP');
+  el('btnPSwitch', 'SWITCH');
+}
+bindPartijPad();
+
+
+syncSettingsUI();
+applyQualityLook();
+goMenu();
+if (!maybeFirstRun()) {
+  if (Q.get('mode') === 'partij') startPartij(+(Q.get('n') || 3));
+  else if (Q.get('mode') === 'train') startDrill('training');
+  else if (Q.get('mode') === 'tut') startDrill('tutorial');
+  else if (Q.get('kid') && isUnlocked(Q.get('kid'))) { selectKid(Q.get('kid')); refreshMenuCard(); }
+}
+$('loading').classList.add('hidden');
+requestAnimationFrame(frame);

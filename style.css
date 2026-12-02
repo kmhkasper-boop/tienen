@@ -249,3 +249,31 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
   .menuInner:has(#more:not(.hidden)) h1{display:none}
   .menuInner:has(#more:not(.hidden)) .pcardTxt span{display:none}
 }
+
+/* ---------- Partijtje: stick, actieknoppen, skill-cue ---------- */
+#partijpad{position:absolute;inset:0;pointer-events:none;z-index:5}
+#partijpad.hidden{display:none!important}
+#joy{pointer-events:auto;position:absolute;left:calc(var(--sl) + 14px);bottom:calc(var(--sb) + 22px);width:132px;height:132px;border-radius:50%;background:rgba(30,42,68,.42);border:3px solid rgba(255,241,214,.5);box-shadow:0 4px 16px rgba(0,0,0,.25);touch-action:none}
+#joyknob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(242,182,74,.92);border:3px solid #1E2A44;box-shadow:0 2px 0 #1E2A44;pointer-events:none}
+#pacts{pointer-events:auto;position:absolute;right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 18px);display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+#pacts .pact{pointer-events:auto;width:74px;height:74px;border-radius:50%;font-weight:900;font-size:13px;letter-spacing:.2px;color:#fff;background:var(--teal);border:3px solid var(--navy);box-shadow:3px 3px 0 var(--navy);text-transform:uppercase;line-height:1.05}
+#pacts .pact:active,#pacts .pact.held{transform:translateY(2px);box-shadow:1px 1px 0 var(--navy)}
+#pacts .shoot{width:86px;height:86px;font-size:15px;background:var(--oranje)}
+#pacts .sprint{width:66px;height:66px;font-size:11px;background:#3d5a80}
+#pacts .switch{background:#3d5a80}
+#pacts .tackle{background:var(--baksteen)}
+#partijpad.hasball .tackle,#partijpad.hasball .switch{display:none}
+#partijpad:not(.hasball) .pass,#partijpad:not(.hasball) .shoot{display:none}
+#partijpad:not(.touch) #joy,#partijpad:not(.touch) #pacts{display:none}
+#skillcue{position:absolute;transform:translate(-50%,-120%);z-index:6;pointer-events:none;background:rgba(30,42,68,.94);border:3px solid var(--goud);color:#FFF1D6;border-radius:16px;padding:6px 12px;font-weight:900;font-size:20px;text-align:center;box-shadow:0 6px 16px rgba(0,0,0,.35);white-space:nowrap}
+#skillcue .key{font-size:22px;min-width:32px;padding:2px 8px;margin:0 2px;background:#FFF1D6;color:var(--navy);border:2px solid var(--navy);box-shadow:2px 2px 0 var(--navy)}
+#skillcue small{display:block;font-size:11px;font-weight:800;opacity:.85;margin-top:2px;letter-spacing:.3px}
+#pkeyguide{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 58px);z-index:4;pointer-events:none;background:rgba(30,42,68,.72);color:#FFF1D6;border-radius:12px;padding:5px 12px;font-size:12px;font-weight:700;text-align:center;max-width:92%;line-height:1.35}
+#pkeyguide b{color:var(--goud)}
+#hud.partij #hint{min-height:0;font-size:15px;padding:6px 12px}
+@media (max-width: 500px) and (orientation:portrait){
+  #joy{width:118px;height:118px;bottom:calc(var(--sb) + 16px)}
+  #joyknob{width:52px;height:52px;margin:-26px 0 0 -26px}
+  #pacts .pact{width:70px;height:70px;font-size:12px}
+  #pacts .shoot{width:82px;height:82px}
+}

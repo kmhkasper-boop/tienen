@@ -47,7 +47,8 @@ async function playDrill(p, opts) {
       if (lastKey !== key) {
         lastKey = key;
         let act = null;
-        if (d.phase === 'seq' && d.need) act = d.need;
+        if (d.phase === 'offer') act = (d.need === 'SPEC' || d.kind === 'special') ? 'SPEC' : 'LEFT';
+        else if (d.phase === 'seq' && d.need) act = d.need;
         else if (d.phase === 'feint') act = d.role === 'atk' ? (d.foeFeint === 'L' ? 'R' : 'L') : d.foeFeint;
         if (act) { seen[act] = (seen[act] || 0) + 1; await press(act, null, info); log('duel:' + act); }
       }

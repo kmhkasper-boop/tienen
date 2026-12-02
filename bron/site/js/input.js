@@ -11,7 +11,7 @@ const held = new Set();
 // ---------- toetsenbord ----------
 const KEYMAP = {
   ArrowUp: 'UP', KeyW: 'UP', ArrowDown: 'DOWN', KeyS: 'DOWN', ArrowLeft: 'LEFT', KeyA: 'LEFT', ArrowRight: 'RIGHT', KeyD: 'RIGHT',
-  Space: 'TAP', KeyJ: 'PASS', KeyK: 'KOP', KeyH: 'HAK', KeyE: 'SPEC', KeyO: 'OMHAAL_KEYHINT',
+  Space: 'TAP', KeyJ: 'PASS', KeyK: 'KOP', KeyH: 'HAK', KeyE: 'SPEC', KeyO: 'OMHAAL_KEYHINT', Tab: 'SWITCH', KeyC: 'SWITCH',
 };
 window.addEventListener('keydown', ev => {
   if (ev.repeat) { if (ev.code.startsWith('Arrow') || ev.code === 'Space') ev.preventDefault(); return; }
@@ -25,11 +25,18 @@ window.addEventListener('keydown', ev => {
   const nav = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] }[c];
   if (nav) emit({ src: 'kb', type: 'NAV', dx: nav[0], dy: nav[1] });
   if (c === 'Space') emit({ src: 'kb', type: 'OKSPACE' });
+  if (c === 'ShiftLeft' || c === 'ShiftRight') emit({ src: 'kb', type: 'SPRINT' });
   const p = KEYMAP[c];
   if (p) emit({ src: 'kb', type: p, dir: p === 'PASS' ? Math.sign(aim.kb) : 0 });
   emit({ src: 'kb', type: 'ANY' });
 });
-window.addEventListener('keyup', ev => held.delete(ev.code));
+window.addEventListener('keyup', ev => {
+  const c = ev.code;
+  held.delete(c);
+  if (c === 'ShiftLeft' || c === 'ShiftRight') emit({ src: 'kb', type: 'SPRINT_UP' });
+  if (c === 'Space') emit({ src: 'kb', type: 'TAP_UP' });
+  if (c === 'KeyJ') emit({ src: 'kb', type: 'PASS_UP' });
+});
 window.addEventListener('blur', () => held.clear());
 export function pollKeyboardAim() {
   const l = held.has('ArrowLeft') || held.has('KeyA'), r = held.has('ArrowRight') || held.has('KeyD');
@@ -40,6 +47,9 @@ export function pollKeyboardMove() {
   const u = held.has('ArrowUp') || held.has('KeyW'), d = held.has('ArrowDown') || held.has('KeyS');
   return { x: (r ? 1 : 0) - (l ? 1 : 0), z: (d ? 1 : 0) - (u ? 1 : 0) };
 }
+export function isKeyHeld(code) { return held.has(code); }
+export function pollKeyboardSprint() { return held.has('ShiftLeft') || held.has('ShiftRight'); }
+
 
 // ---------- aanraken ----------
 let gestureEl = null, touchEnabled = true;
@@ -89,11 +99,13 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 // ---------- controllers ----------
 const padPrev = [];
 export const padInfo = [];
+export const padAxes = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+export const padBtn = [null, null, null, null];
 export function pollPads() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (let i = 0; i < 4; i++) {
     const p = pads[i];
-    if (!p || !p.connected) { padPrev[i] = null; padInfo[i] = null; aim.pads[i] = 0; continue; }
+    if (!p || !p.connected) { padPrev[i] = null; padInfo[i] = null; aim.pads[i] = 0; padAxes[i].x = padAxes[i].y = 0; padBtn[i] = null; continue; }
     padInfo[i] = { id: p.id, mapping: p.mapping };
     const prev = padPrev[i] || { b: [], ax: 0, ay: 0 };
     const b = p.buttons.map(x => (typeof x === 'object' ? (x.pressed || x.value > 0.5) : x > 0.5));
@@ -106,6 +118,8 @@ export function pollPads() {
     if (b[14]) ax = -1; if (b[15]) ax = 1; if (b[12]) ay = -1; if (b[13]) ay = 1;
     const src = 'pad' + i;
     aim.pads[i] = Math.abs(ax) > 0.25 ? ax : 0;
+    padAxes[i].x = Math.abs(ax) > 0.18 ? ax : 0; padAxes[i].y = Math.abs(ay) > 0.18 ? ay : 0;
+    padBtn[i] = b;
     const pressed = k => b[k] && !prev.b[k];
     let any = false;
     for (let k = 0; k < b.length; k++) if (pressed(k)) any = true;
@@ -118,6 +132,10 @@ export function pollPads() {
     if (pressed(9)) emit({ src, type: 'START' });
     if (pressed(8)) emit({ src, type: 'BACK' });
     if (pressed(10) || pressed(11)) emit({ src, type: 'SPEC' });
+    const released = k => prev.b[k] && !b[k];
+    if (released(1)) emit({ src, type: 'TAP_UP' });
+    if (released(7) || released(6)) emit({ src, type: 'SPRINT_UP' });
+    if (pressed(7) || pressed(6)) emit({ src, type: 'SPRINT' });
     // stick-/kruisflick
     const fx = Math.abs(ax) > 0.6 ? Math.sign(ax) : 0, fy = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0;
     const pfx = Math.abs(prev.ax) > 0.6 ? Math.sign(prev.ax) : 0, pfy = Math.abs(prev.ay) > 0.6 ? Math.sign(prev.ay) : 0;
@@ -126,4 +144,13 @@ export function pollPads() {
     if (any) emit({ src, type: 'ANY' });
     padPrev[i] = { b, ax, ay };
   }
+}
+
+export function pollPadMove(i = 0) {
+  const a = padAxes[i] || padAxes[0];
+  return { x: a.x || 0, y: a.y || 0 };
+}
+export function pollPadSprint(i = 0) {
+  const b = padBtn[i];
+  return !!(b && (b[7] || b[6]));
 }

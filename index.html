@@ -12,8 +12,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="fonts/fonts.css?v=20261202-213539">
-<link rel="stylesheet" href="style.css?v=20261202-213539">
+<link rel="stylesheet" href="fonts/fonts.css?v=20261202-221747">
+<link rel="stylesheet" href="style.css?v=20261202-221747">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -53,6 +53,18 @@
     <div id="duelHint"></div>
   </div>
   <div id="pscore" class="hidden"><span id="psL">0</span><small>partijtje</small><span id="psR">0</span></div>
+  <div id="partijpad" class="hidden">
+    <div id="joy" aria-label="Lopen"><i id="joyknob"></i></div>
+    <div id="pacts">
+      <button type="button" id="btnPSprint" class="pact sprint">sprint</button>
+      <button type="button" id="btnPPass" class="pact pass">pass</button>
+      <button type="button" id="btnPShoot" class="pact shoot">schot</button>
+      <button type="button" id="btnPTackle" class="pact tackle">afpakken</button>
+      <button type="button" id="btnPSwitch" class="pact switch">wissel</button>
+    </div>
+  </div>
+  <div id="skillcue" class="hidden"></div>
+  <div id="pkeyguide" class="hidden"></div>
 </div>
 
 <div id="menu" class="screen">
@@ -200,6 +212,6 @@
 
 <div id="rotate" class="hidden"></div>
 <div id="loading">Laden…</div>
-<script type="module" src="js/main.js?v=20261202-213539"></script>
+<script type="module" src="js/main.js?v=20261202-221747"></script>
 </body>
 </html>

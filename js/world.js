@@ -58,6 +58,10 @@ function box(w, h, d, m, x = 0, y = 0, z = 0, parent) {
   const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z);
   if (parent) parent.add(me); return me;
 }
+function tagOcclude(obj, list) {
+  obj.traverse(m => { if (m.isMesh) { m.userData.occlude = true; if (list) list.push(m); } });
+  return obj;
+}
 
 function roofGeo(w, d, h) { // driehoekig zadeldak, nok parallel aan x
   const s = new THREE.Shape(); s.moveTo(-d / 2, 0); s.lineTo(d / 2, 0); s.lineTo(0, h); s.lineTo(-d / 2, 0);
@@ -92,7 +96,7 @@ function makeHouseRow(scene, side, opts) {
     box(0.12, 0.12, 0.12, mat('#d4af37'), fx - side * 0.05, 1.1, 1.85, g);
     // heg / tuintje
     const heg = box(0.9, 0.8, w - 1.4, mat('#3f7d3a'), fx - side * 1.0, 0.4, -0.3, g); heg.castShadow = true;
-    scene.add(g);
+    scene.add(g); tagOcclude(g, scene.userData.occluders);
   }
 }
 
@@ -143,6 +147,7 @@ export function buildWorld(scene, quality) {
   }
   scene.add(sun);
 
+  const occluders = []; scene.userData.occluders = occluders;
   // straat
   const asph = texAsphalt(); asph.repeat.set(5, 8);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(16, 60), new THREE.MeshLambertMaterial({ map: asph }));
@@ -208,16 +213,18 @@ export function buildWorld(scene, quality) {
   const nbArm = box(0.12, 0.55, 0.12, mat('#6d8a4a'), 0.42, 0.75, 0.1, nb); nbArm.geometry.translate(0, 0.25, 0);
   nb.visible = true;
 
+  tagOcclude(goalHouse, occluders);
+
   // geparkeerde auto's, lantaarnpalen, bomen
   const carCols = ['#c0392b', '#2471a3', '#f1c40f', '#ecf0f1', '#27ae60', '#7f8c8d', '#e67e22'];
   let ci = 0;
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
     if (s < 0 && i === 1) continue;
-    const c = makeCar(carCols[ci++ % carCols.length]); c.position.set(s * 6.9, 0, 4 + i * 6.5 + (s > 0 ? 2.5 : 0)); c.rotation.y = s > 0 ? Math.PI : 0; scene.add(c);
+    const c = makeCar(carCols[ci++ % carCols.length]); c.position.set(s * 6.9, 0, 4 + i * 6.5 + (s > 0 ? 2.5 : 0)); c.rotation.y = s > 0 ? Math.PI : 0; scene.add(c); tagOcclude(c, occluders);
   }
-  const lamp = makeLamp(); lamp.position.set(-8.4, 0, 7.5); lamp.rotation.y = Math.PI / 2; scene.add(lamp);
-  const lamp2 = makeLamp(); lamp2.position.set(8.4, 0, 21); lamp2.rotation.y = -Math.PI / 2; scene.add(lamp2);
-  for (const [x, z] of [[8.6, 4], [-8.6, 18], [8.6, 30], [-8.6, 31]]) { const t = makeTree(); t.position.set(x, 0, z); scene.add(t); }
+  const lamp = makeLamp(); lamp.position.set(-8.4, 0, 7.5); lamp.rotation.y = Math.PI / 2; scene.add(lamp); tagOcclude(lamp, occluders);
+  const lamp2 = makeLamp(); lamp2.position.set(8.4, 0, 21); lamp2.rotation.y = -Math.PI / 2; scene.add(lamp2); tagOcclude(lamp2, occluders);
+  for (const [x, z] of [[8.6, 4], [-8.6, 18], [8.6, 30], [-8.6, 31]]) { const t = makeTree(); t.position.set(x, 0, z); scene.add(t); tagOcclude(t, occluders); }
   // fiets tegen de gevel
   const fiets = new THREE.Group(); fiets.position.set(6.8, 0, 0.3);
   for (const fx of [-0.5, 0.5]) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.035, 6, 16), mat('#222')); w.position.set(fx, 0.35, 0); fiets.add(w); }
@@ -237,7 +244,7 @@ export function buildWorld(scene, quality) {
     const winM = mat('#9fc6e0', { emissive: '#22384a' }), frameM = mat('#f4f1ea');
     for (const [wx, wy, ww, wh] of [[-1.4, 1.6, 2.2, 1.5], [-1.4, 4.4, 2.0, 1.2], [1.6, 4.4, 1.6, 1.2]]) { box(ww + 0.2, wh + 0.2, 0.08, frameM, wx, wy, -0.02, g); box(ww, wh, 0.1, winM, wx, wy, -0.04, g); }
     box(1.0, 2.2, 0.1, mat(['#1f5f8b', '#2e7d32', '#b23a48', '#f2c14e', '#6a4c93'][i]), 1.6, 1.1, -0.03, g);
-    scene.add(g);
+    scene.add(g); tagOcclude(g, occluders);
   }
 
   // wolken
@@ -265,7 +272,7 @@ export function buildWorld(scene, quality) {
   for (const s of [-1, 1]) box(0.28, 0.35, 0.12, mat(s < 0 ? '#3a86ff' : '#e63946'), s * FIELD.goalHalfW, 0.55, 0.02, away);
   scene.add(away);
 
-  return { neighbour: { group: nb, arm: nbArm, head: nbHead, body: nbBody }, door, sun, awayGoal: away };
+  return { neighbour: { group: nb, arm: nbArm, head: nbHead, body: nbBody }, door, sun, awayGoal: away, occluders };
 }
 
 export function makeBall() {
