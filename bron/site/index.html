@@ -52,11 +52,13 @@
     <div id="duelPrompt"></div>
     <div id="duelHint"></div>
   </div>
-  <div id="pscore" class="hidden"><span id="psL">0</span><small>partijtje</small><span id="psR">0</span></div>
+  <div id="pscore" class="hidden"><span id="psL">0</span><small id="pslab">partijtje</small><span id="psR">0</span><span id="pstime" class="hidden">2:00</span></div>
+  <div id="stamwrap" class="hidden"><span>Sprint</span><div id="stambar"><i id="stamfill"></i></div></div>
   <div id="partijpad" class="hidden">
     <div id="joy" aria-label="Lopen"><i id="joyknob"></i></div>
     <div id="pacts">
       <button type="button" id="btnPSprint" class="pact sprint">sprint</button>
+      <button type="button" id="btnPLoft" class="pact loft">hoog</button>
       <button type="button" id="btnPPass" class="pact pass">pass</button>
       <button type="button" id="btnPShoot" class="pact shoot">schot</button>
       <button type="button" id="btnPTackle" class="pact tackle">afpakken</button>
@@ -96,6 +98,8 @@
         <button class="btn seg" data-hl="1">aan</button><button class="btn seg" data-hl="0">uit</button></div>
       <div class="row"><span>Eerste keeper</span>
         <button class="btn seg" data-fk="random">loting</button><button class="btn seg" data-fk="bod">bod</button></div>
+      <div class="row"><span>Partijtje</span>
+        <button class="btn seg" data-pform="to3">tot 3</button><button class="btn seg" data-pform="time2">2 min</button></div>
       <div class="row"><span>Beeld</span>
         <button class="btn seg" data-ql="mooi">mooi</button><button class="btn seg" data-ql="snel">snel</button></div>
       <div class="row"><button class="btn small" id="btnRules">Spelregels</button><button class="btn small" id="btnControls">Bediening</button></div>

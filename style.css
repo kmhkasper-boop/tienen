@@ -277,3 +277,18 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
   #pacts .pact{width:70px;height:70px;font-size:12px}
   #pacts .shoot{width:82px;height:82px}
 }
+
+/* v5 partijtje: klok, stamina, hoog-pass */
+#pstime{font-size:14px;font-weight:800;margin-left:6px;color:var(--goud);min-width:2.4em}
+#stamwrap{position:absolute;left:calc(var(--sl) + 14px);bottom:calc(var(--sb) + 160px);z-index:5;display:flex;align-items:center;gap:6px;background:rgba(15,25,40,.72);padding:4px 8px;border-radius:10px;font-size:10px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;pointer-events:none}
+#hud.partij #stamwrap{display:flex}
+#stamwrap.hidden{display:none!important}
+#stambar{width:72px;height:7px;background:rgba(255,255,255,.15);border-radius:6px;overflow:hidden}
+#stamfill{display:block;height:100%;width:100%;background:#7CFC8A;border-radius:6px}
+#stamwrap.low #stamfill{background:#ff6b5b}
+#pacts .loft{width:58px;height:58px;font-size:11px;background:#5a4a8a}
+#partijpad:not(.hasball) .loft{display:none}
+#pcharge{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 96px);width:min(46%,220px);height:10px;background:rgba(15,25,40,.7);border-radius:6px;overflow:visible;z-index:5;pointer-events:none}
+#pcharge.hidden{display:none!important}
+#pcharge i{display:block;height:100%;width:0;background:var(--goud);border-radius:6px}
+#pcharge .sweet{position:absolute;top:-2px;height:14px;width:16%;left:58%;background:rgba(124,252,138,.55);border-radius:4px;border:1px solid #7CFC8A}

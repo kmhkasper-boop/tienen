@@ -134,6 +134,7 @@ export function pollPads() {
     if (pressed(10) || pressed(11)) emit({ src, type: 'SPEC' });
     const released = k => prev.b[k] && !b[k];
     if (released(1)) emit({ src, type: 'TAP_UP' });
+    if (released(4) || released(5)) emit({ src, type: 'PASS_UP' });
     if (released(7) || released(6)) emit({ src, type: 'SPRINT_UP' });
     if (pressed(7) || pressed(6)) emit({ src, type: 'SPRINT' });
     // stick-/kruisflick
