@@ -27,7 +27,8 @@ window.addEventListener('keydown', ev => {
   if (c === 'Space') emit({ src: 'kb', type: 'OKSPACE' });
   if (c === 'ShiftLeft' || c === 'ShiftRight') emit({ src: 'kb', type: 'SPRINT' });
   const p = KEYMAP[c];
-  if (p) emit({ src: 'kb', type: p, dir: p === 'PASS' ? Math.sign(aim.kb) : 0 });
+  if (p) emit({ src: 'kb', type: p, dir: p === 'PASS' ? Math.sign(aim.kb) : 0, code: c });
+  if (c === 'KeyL') emit({ src: 'kb', type: 'SHIELD', code: c });
   emit({ src: 'kb', type: 'ANY' });
 });
 window.addEventListener('keyup', ev => {
@@ -36,6 +37,8 @@ window.addEventListener('keyup', ev => {
   if (c === 'ShiftLeft' || c === 'ShiftRight') emit({ src: 'kb', type: 'SPRINT_UP' });
   if (c === 'Space') emit({ src: 'kb', type: 'TAP_UP' });
   if (c === 'KeyJ') emit({ src: 'kb', type: 'PASS_UP' });
+  if (c === 'KeyL') emit({ src: 'kb', type: 'SHIELD_UP', code: c });
+  if (c.startsWith('Arrow')) emit({ src: 'kb', type: 'ARROW_UP', code: c });
 });
 window.addEventListener('blur', () => held.clear());
 export function pollKeyboardAim() {
@@ -123,8 +126,8 @@ export function pollPads() {
     const pressed = k => b[k] && !prev.b[k];
     let any = false;
     for (let k = 0; k < b.length; k++) if (pressed(k)) any = true;
-    if (pressed(0)) { emit({ src, type: 'UP' }); emit({ src, type: 'OK' }); }
-    if (pressed(1)) { emit({ src, type: 'TAP' }); emit({ src, type: 'OK' }); }
+    if (pressed(0)) { emit({ src, type: 'UP' }); emit({ src, type: 'OK', btn: 0 }); }
+    if (pressed(1)) { emit({ src, type: 'TAP' }); emit({ src, type: 'OK', btn: 1 }); }
     if (pressed(2)) emit({ src, type: 'HAK' });
     if (pressed(3)) emit({ src, type: 'KOP' });
     if (pressed(4) || pressed(6)) emit({ src, type: 'PASS', dir: -1, btn: pressed(4) ? 4 : 6 });
@@ -135,15 +138,25 @@ export function pollPads() {
     const released = k => prev.b[k] && !b[k];
     if (released(1)) emit({ src, type: 'TAP_UP' });
     if (released(4) || released(5)) emit({ src, type: 'PASS_UP' });
-    if (released(7) || released(6)) emit({ src, type: 'SPRINT_UP' });
-    if (pressed(7) || pressed(6)) emit({ src, type: 'SPRINT' });
+    if (released(7)) emit({ src, type: 'SPRINT_UP' });
+    if (pressed(7)) emit({ src, type: 'SPRINT' });
+    // LT/L2: afschermen (met bal) / jockeyen (zonder bal)
+    if (pressed(6)) emit({ src, type: 'SHIELD' });
+    if (released(6)) emit({ src, type: 'SHIELD_UP' });
+    // rechterstick-flick = trucje (scherm-richting)
+    const rx = p.axes[2] || 0, ry = p.axes[3] || 0, rm = Math.hypot(rx, ry), prm = Math.hypot(prev.rx || 0, prev.ry || 0);
+    if (rm > 0.7 && prm <= 0.7 && !prev.rArmed) {
+      const dir = Math.abs(rx) > Math.abs(ry) ? (rx < 0 ? 'LEFT' : 'RIGHT') : (ry < 0 ? 'UP' : 'DOWN');
+      emit({ src, type: 'TRICK', dir });
+    }
+    const rArmed = rm > 0.7 ? true : (rm < 0.3 ? false : !!prev.rArmed);
     // stick-/kruisflick
     const fx = Math.abs(ax) > 0.6 ? Math.sign(ax) : 0, fy = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0;
     const pfx = Math.abs(prev.ax) > 0.6 ? Math.sign(prev.ax) : 0, pfy = Math.abs(prev.ay) > 0.6 ? Math.sign(prev.ay) : 0;
     if (fx && fx !== pfx) { emit({ src, type: fx < 0 ? 'LEFT' : 'RIGHT' }); emit({ src, type: 'NAV', dx: fx, dy: 0 }); }
     if (fy && fy !== pfy) { if (fy < 0) emit({ src, type: 'STICKUP' }); emit({ src, type: 'NAV', dx: 0, dy: fy }); }
     if (any) emit({ src, type: 'ANY' });
-    padPrev[i] = { b, ax, ay };
+    padPrev[i] = { b, ax, ay, rx, ry, rArmed };
   }
 }
 
@@ -153,5 +166,9 @@ export function pollPadMove(i = 0) {
 }
 export function pollPadSprint(i = 0) {
   const b = padBtn[i];
-  return !!(b && (b[7] || b[6]));
+  return !!(b && b[7]);
+}
+export function pollPadShield(i = 0) {
+  const b = padBtn[i];
+  return !!(b && b[6]);
 }

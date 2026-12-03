@@ -268,7 +268,7 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
 #skillcue{position:absolute;transform:translate(-50%,-120%);z-index:6;pointer-events:none;background:rgba(30,42,68,.94);border:3px solid var(--goud);color:#FFF1D6;border-radius:16px;padding:6px 12px;font-weight:900;font-size:20px;text-align:center;box-shadow:0 6px 16px rgba(0,0,0,.35);white-space:nowrap}
 #skillcue .key{font-size:22px;min-width:32px;padding:2px 8px;margin:0 2px;background:#FFF1D6;color:var(--navy);border:2px solid var(--navy);box-shadow:2px 2px 0 var(--navy)}
 #skillcue small{display:block;font-size:11px;font-weight:800;opacity:.85;margin-top:2px;letter-spacing:.3px}
-#pkeyguide{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 58px);z-index:4;pointer-events:none;background:rgba(30,42,68,.72);color:#FFF1D6;border-radius:12px;padding:5px 12px;font-size:12px;font-weight:700;text-align:center;max-width:92%;line-height:1.35}
+#pkeyguide{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st, 0px) + 112px);z-index:4;pointer-events:none;background:rgba(30,42,68,.72);color:#FFF1D6;border-radius:12px;padding:5px 12px;font-size:12px;font-weight:700;text-align:center;max-width:92%;line-height:1.35}
 #pkeyguide b{color:var(--goud)}
 #hud.partij #hint{min-height:0;font-size:15px;padding:6px 12px}
 @media (max-width: 500px) and (orientation:portrait){
@@ -332,3 +332,27 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
   #hud.partij #hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st,0px) + 96px);bottom:auto;max-width:86%;font-size:14px;z-index:4}
   #pkeyguide{display:none}
 }
+/* ---- v7: scherm-knop, veegzone, krachtbalk onder de speler ---- */
+#partijpad.touch #pacts{height:252px}
+#pacts .shield{right:10px;bottom:180px;width:62px;height:62px;font-size:11px;background:#2f7fb0}
+#partijpad.shielding #pacts .shield{background:#5BC0EB;color:#1E2A44}
+#swipezone{display:none;pointer-events:auto;position:absolute;left:58%;right:calc(var(--sr) + 6px);top:26%;bottom:calc(var(--sb) + 278px);touch-action:none;-webkit-user-select:none;user-select:none;border:2px dashed rgba(255,241,214,.28);border-radius:18px}
+#swipezone span{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-weight:900;font-size:12px;color:rgba(255,241,214,.55);text-shadow:1px 1px 0 rgba(0,0,0,.4);pointer-events:none}
+#swipezone.flash{background:rgba(242,182,74,.18);border-color:rgba(242,182,74,.8)}
+#partijpad.touch #swipezone{display:block}
+@media (orientation: landscape){
+  #swipezone{left:58%;right:calc(var(--sr) + 196px);top:30%;bottom:calc(var(--sb) + 10px)}
+}
+@media (max-height:700px){
+  #partijpad.touch #pacts{height:226px}
+  #pacts .shield{right:6px;bottom:162px;width:56px;height:56px}
+}
+#pcharge{bottom:auto;top:60%;transform:translate(-50%,0);width:120px;height:12px;border:2px solid #1E2A44;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+#pcharge.pass i{background:#7CFC8A}
+#pcharge.finish{width:96px}
+#pcharge.finish i{background:#FFF1D6}
+#pcharge.finish::after{content:"tik!";position:absolute;left:50%;top:14px;transform:translateX(-50%);font-weight:900;font-size:13px;color:#FFF1D6;text-shadow:1px 1px 0 #1E2A44;opacity:.55}
+#pcharge.finish.open::after{opacity:1;color:#7CFC8A;font-size:16px}
+#pcharge.finish.open{border-color:#7CFC8A}
+#bannerBig.fail{font-size:clamp(46px,14vw,96px);background:#B23A2E;border-color:#FFF1D6;color:#FFF1D6;animation:failshake .32s ease-out}
+@keyframes failshake{0%{transform:translateX(0) scale(1.15)}25%{transform:translateX(-10px)}50%{transform:translateX(9px)}75%{transform:translateX(-5px)}100%{transform:translateX(0) scale(1)}}
