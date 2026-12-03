@@ -12,8 +12,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="fonts/fonts.css?v=20261203-085407">
-<link rel="stylesheet" href="style.css?v=20261203-085407">
+<link rel="stylesheet" href="fonts/fonts.css?v=20261203-154344">
+<link rel="stylesheet" href="style.css?v=20261203-154344">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -108,6 +108,8 @@
         <button class="btn seg" data-aim="hulp">hulp</button><button class="btn seg" data-aim="hand">handmatig</button></div>
       <div class="row"><span>Wissel</span>
         <button class="btn seg" data-asw="auto">vanzelf</button><button class="btn seg" data-asw="zelf">zelf</button></div>
+      <div class="row"><span>Tienen</span>
+        <button class="btn seg" data-tctl="vrij">vrij</button><button class="btn seg" data-tctl="makkelijk">makkelijk</button></div>
       <div class="row"><span>Beeld</span>
         <button class="btn seg" data-ql="mooi">mooi</button><button class="btn seg" data-ql="snel">snel</button></div>
       <div class="row"><button class="btn small" id="btnRules">Spelregels</button><button class="btn small" id="btnControls">Bediening</button></div>
@@ -192,9 +194,10 @@
 <div id="pick" class="screen dim hidden">
   <div class="menuInner wide">
     <h2>Wie speelt er?</h2>
-    <p class="sub">Kids uit de buurt. Train ze, speel truckjes vrij.</p>
     <div id="pickGrid"></div>
-    <p class="sub" id="pickDetail"></p>
+    <div class="pickHead">Ouderen · niet altijd thuis</div>
+    <div id="pickGrid2"></div>
+    <div id="pickDetail"></div>
     <div class="bigbtns">
       <button class="btn big" id="btnPickOk">Kies</button>
       <button class="mini" id="btnPickBack">terug</button>
@@ -224,6 +227,6 @@
 
 <div id="rotate" class="hidden"></div>
 <div id="loading">Laden…</div>
-<script type="module" src="js/main.js?v=20261203-085407"></script>
+<script type="module" src="js/main.js?v=20261203-154344"></script>
 </body>
 </html>

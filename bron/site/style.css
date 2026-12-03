@@ -356,3 +356,59 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
 #pcharge.finish.open{border-color:#7CFC8A}
 #bannerBig.fail{font-size:clamp(46px,14vw,96px);background:#B23A2E;border-color:#FFF1D6;color:#FFF1D6;animation:failshake .32s ease-out}
 @keyframes failshake{0%{transform:translateX(0) scale(1.15)}25%{transform:translateX(-10px)}50%{transform:translateX(9px)}75%{transform:translateX(-5px)}100%{transform:translateX(0) scale(1)}}
+/* ---- v8: stats, oudere spelers, tienen vrij ---- */
+.pickHead{width:100%;text-align:left;font-weight:800;font-size:13px;margin:4px 2px 0;color:var(--navy);opacity:.85}
+#pickGrid2{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}
+.pickcell .st{font-size:11px;color:#F2B64A;letter-spacing:-1px;line-height:1}
+.pickcell .ov{font-weight:900;font-size:12px}
+.pickcell.older{border-style:double;border-width:4px}
+.pickcell.away{filter:grayscale(.85);opacity:.6}
+.pickcell .aw{display:block;font-size:10px;line-height:1.15;white-space:normal}
+.pickcell.away .aw{font-weight:700}
+#pickDetail{width:100%;background:rgba(255,241,214,.96);color:var(--navy);border:3px solid var(--navy);border-radius:14px;padding:8px 10px;margin-top:8px;text-align:left}
+.pdh{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.pdh b{font-size:17px}
+.pdh .age{font-size:12px;opacity:.75}
+.pdh .ovr{margin-left:auto;font-weight:900;font-size:22px;color:var(--oranje)}
+.pdh .ovr small{font-size:13px;color:#c8901f}
+.pstat{font-size:14px;font-weight:800;margin:3px 0 4px}
+.pstat.away{color:#A8412F}.pstat.ok{color:#1f7a72}.pstat.lockd{color:#555}
+.stats5{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px}
+.sb{display:flex;align-items:center;gap:5px;font-size:12px}
+.sb .sn{width:62px;flex:none}
+.sb .sbar{flex:1;height:8px;background:rgba(30,42,68,.15);border-radius:5px;position:relative;overflow:hidden}
+.sb .sbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+.sb .sbar em{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#F2B64A 0 3px,#ffe6a8 3px 6px)}
+.sb b{width:20px;text-align:right}
+.pmore{font-size:12px;margin-top:4px}.pmore summary{cursor:pointer;font-weight:800;color:var(--oranje)}.pmore p{margin:3px 0}
+#btnPickOk.locked{opacity:.5}
+.pcardTxt .ovr{color:var(--oranje);font-weight:900}
+#hud.partij.tienenvrij #board{display:flex}
+#hud.tienenvrij #pscore,#hud.tienenvrij #pstime{display:none!important}
+.chip .ctl{font-size:11px;margin-left:2px}
+#pick .menuInner{max-height:100%;overflow-y:auto}
+@media (max-width:560px){
+  #pickGrid,#pickGrid2{gap:5px}
+  .pickcell{padding:3px 2px 4px}
+  .pickcell img{aspect-ratio:auto;height:62px;object-fit:cover;object-position:50% 6%}
+  .pickcell{gap:1px}
+  .pickcell .aw{font-size:9px}
+  .pickcell b{font-size:12px}
+  .sb{font-size:10.5px;gap:3px}
+  .sb .sn{width:50px}
+  .stats5{gap:2px 8px}
+  #pickDetail{padding:6px 8px;margin-top:6px}
+  .pickHead{margin:5px 2px 3px}
+  #pick h2{margin:2px 0 6px}
+}
+#swipezone.volley{background:rgba(242,182,74,.28);border-color:#F2B64A}#swipezone.volley span{color:#FFF1D6;font-weight:900}
+#pick .bigbtns{position:sticky;bottom:0;padding:6px 0 2px;background:var(--creme);width:100%;z-index:3}
+#hud.tienenvrij #confwrap{top:calc(var(--st) + 82px)}
+@media (max-width:560px){ #hud.partij.tienenvrij #hint{top:calc(var(--st,0px) + 112px)} }
+@media (max-width:560px){
+  #pick h2{font-size:22px;margin:0}
+  #pick .bigbtns{flex-direction:row;justify-content:center;align-items:center;gap:10px}
+  #pick .bigbtns .btn.big{padding:10px 26px;font-size:20px}
+  #pick .menuInner{gap:3px;padding-top:6px;padding-bottom:4px}
+  .pickcell img{height:56px}
+}
