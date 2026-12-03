@@ -253,7 +253,7 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
 /* ---------- Partijtje: stick, actieknoppen, skill-cue ---------- */
 #partijpad{position:absolute;inset:0;pointer-events:none;z-index:5}
 #partijpad.hidden{display:none!important}
-#joy{pointer-events:auto;position:absolute;left:calc(var(--sl) + 14px);bottom:calc(var(--sb) + 22px);width:132px;height:132px;border-radius:50%;background:rgba(30,42,68,.42);border:3px solid rgba(255,241,214,.5);box-shadow:0 4px 16px rgba(0,0,0,.25);touch-action:none}
+#joy{pointer-events:none;opacity:.5;transition:opacity .12s;position:absolute;left:calc(var(--sl) + 14px);bottom:calc(var(--sb) + 22px);width:132px;height:132px;border-radius:50%;background:rgba(30,42,68,.42);border:3px solid rgba(255,241,214,.5);box-shadow:0 4px 16px rgba(0,0,0,.25);touch-action:none}
 #joyknob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(242,182,74,.92);border:3px solid #1E2A44;box-shadow:0 2px 0 #1E2A44;pointer-events:none}
 #pacts{pointer-events:auto;position:absolute;right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 18px);display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 #pacts .pact{pointer-events:auto;width:74px;height:74px;border-radius:50%;font-weight:900;font-size:13px;letter-spacing:.2px;color:#fff;background:var(--teal);border:3px solid var(--navy);box-shadow:3px 3px 0 var(--navy);text-transform:uppercase;line-height:1.05}
@@ -292,3 +292,43 @@ h2{color:var(--navy);text-shadow:none;font-family:"Lilita One",Nunito,sans-serif
 #pcharge.hidden{display:none!important}
 #pcharge i{display:block;height:100%;width:0;background:var(--goud);border-radius:6px}
 #pcharge .sweet{position:absolute;top:-2px;height:14px;width:16%;left:58%;background:rgba(124,252,138,.55);border-radius:4px;border:1px solid #7CFC8A}
+
+/* v6: zwevende stick + vaste knopplekken */
+#joyzone{pointer-events:auto;position:absolute;left:0;top:26%;width:58%;bottom:0;touch-action:none;-webkit-user-select:none;user-select:none}
+#partijpad:not(.touch) #joyzone{display:none}
+#joy.active{opacity:1}
+#partijpad.touch #joy{display:block}
+#partijpad.touch #pacts{display:block;width:176px;height:236px}
+#pacts .pact{position:absolute;visibility:visible}
+#pacts .shoot,#pacts .tackle{right:0;bottom:0;width:86px;height:86px}
+#pacts .sprint{right:96px;bottom:2px;width:66px;height:66px}
+#pacts .pass{right:6px;bottom:98px;width:74px;height:74px}
+#pacts .loft,#pacts .switch{right:92px;bottom:104px;width:62px;height:62px}
+#pacts .switch{font-size:11px}
+#partijpad.hasball .tackle,#partijpad.hasball .switch{display:none}
+#partijpad:not(.hasball) .pass,#partijpad:not(.hasball) .shoot,#partijpad:not(.hasball) .loft{display:none}
+#skillcue{pointer-events:auto;cursor:pointer;padding:10px 16px}
+@media (max-height:700px){
+  #pacts{width:160px;height:210px}
+  #pacts .shoot,#pacts .tackle{width:78px;height:78px}
+  #pacts .sprint{right:88px;width:60px;height:60px}
+  #pacts .pass{right:4px;bottom:88px;width:68px;height:68px}
+  #pacts .loft,#pacts .switch{right:84px;bottom:92px;width:56px;height:56px}
+}
+
+/* v6: grote uitleg de eerste seconden + hint-plek */
+#pintro{position:absolute;left:50%;top:max(70px,12%);transform:translateX(-50%);z-index:7;pointer-events:none;width:min(92%,460px);background:rgba(30,42,68,.93);border:3px solid var(--goud);border-radius:20px;padding:12px 16px 10px;box-shadow:0 8px 24px rgba(0,0,0,.4);color:#FFF1D6}
+#pintro.hidden{display:none}
+#pintro h3{margin:0 0 6px;font-size:22px;text-align:center;color:var(--goud)}
+#pintro .pir{display:flex;gap:10px;align-items:baseline;margin:5px 0;font-size:17px;font-weight:800;line-height:1.25}
+#pintro .pik{flex:0 0 auto;min-width:84px;background:#FFF1D6;color:var(--navy);border:2px solid var(--navy);border-radius:8px;padding:1px 8px;text-align:center;font-size:15px;box-shadow:2px 2px 0 var(--navy)}
+#pintro b{color:var(--goud)}
+#pintro .pif{margin-top:6px;font-size:14px;opacity:.9;text-align:center;font-weight:800}
+@media (max-width:560px){
+  #pintro{top:max(64px,9%);padding:10px 12px 8px}
+  #pintro h3{font-size:19px}
+  #pintro .pir{font-size:15px}
+  #pintro .pik{min-width:70px;font-size:13px}
+  #hud.partij #hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st,0px) + 96px);bottom:auto;max-width:86%;font-size:14px;z-index:4}
+  #pkeyguide{display:none}
+}

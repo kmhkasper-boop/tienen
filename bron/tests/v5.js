@@ -1,6 +1,6 @@
 const { chromium, devices } = require('playwright');
 const URL = process.env.URL || 'http://localhost:8931/';
-const OUT = 'screenshots-v5';
+const OUT = process.env.OUT || 'screenshots-v5';
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
 async function boot(opts = {}) {

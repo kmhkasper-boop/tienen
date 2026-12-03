@@ -127,8 +127,8 @@ export function pollPads() {
     if (pressed(1)) { emit({ src, type: 'TAP' }); emit({ src, type: 'OK' }); }
     if (pressed(2)) emit({ src, type: 'HAK' });
     if (pressed(3)) emit({ src, type: 'KOP' });
-    if (pressed(4) || pressed(6)) emit({ src, type: 'PASS', dir: -1 });
-    if (pressed(5) || pressed(7)) emit({ src, type: 'PASS', dir: 1 });
+    if (pressed(4) || pressed(6)) emit({ src, type: 'PASS', dir: -1, btn: pressed(4) ? 4 : 6 });
+    if (pressed(5) || pressed(7)) emit({ src, type: 'PASS', dir: 1, btn: pressed(5) ? 5 : 7 });
     if (pressed(9)) emit({ src, type: 'START' });
     if (pressed(8)) emit({ src, type: 'BACK' });
     if (pressed(10) || pressed(11)) emit({ src, type: 'SPEC' });
